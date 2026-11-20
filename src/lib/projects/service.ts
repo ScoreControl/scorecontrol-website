@@ -117,6 +117,13 @@ export async function getProject(userId: string, projectId: string, db: Db = get
   return { project: toProject(row, role), branches: (await branchRows(db, projectId, false)).map(toBranch) };
 }
 
+/** GET /api/projects/lookup?owner=&slug=: resolves a /{username}/{slug} URL. Non-members get 404 like any hidden project. */
+export async function lookupProject(userId: string, owner: string, slug: string, db: Db = getDb()): Promise<GetProjectResponse> {
+  const row = await db.project.findFirst({ where: { slug, archivedAt: null, owner: { username: owner } }, select: { id: true } });
+  if (!row) throw notFound();
+  return getProject(userId, row.id, db);
+}
+
 export async function listBranches(userId: string, projectId: string, includeArchived: boolean, db: Db = getDb()): Promise<ListBranchesResponse> {
   await requireProjectRole(userId, projectId, "viewer", db);
   return { branches: (await branchRows(db, projectId, includeArchived)).map(toBranch) };

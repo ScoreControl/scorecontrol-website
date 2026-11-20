@@ -5,7 +5,7 @@ import { enforceSubjectLimit } from "@/lib/auth/rate-limit";
 import { validate } from "@/lib/auth/validation";
 import { apiJson, withApiRoute } from "@/lib/api/route";
 import { apiError, notFound } from "@/lib/api/errors";
-import { branchNameSchema, createBranchRequestSchema, blobQuerySchema, commitMetadataSchema, suggestionMetadataSchema, createProjectRequestSchema, updateProjectRequestSchema, addMemberRequestSchema, updateMemberRequestSchema, projectIdSchema, idempotencyKeySchema, MAX_FILE_BYTES, MAX_FILES_PER_COMMIT, fullHashSchema, hashRefSchema, historyQuerySchema, syncQuerySchema, updateBranchRequestSchema } from "@/lib/api/contract";
+import { branchNameSchema, createBranchRequestSchema, blobQuerySchema, commitMetadataSchema, suggestionMetadataSchema, createProjectRequestSchema, updateProjectRequestSchema, addMemberRequestSchema, updateMemberRequestSchema, projectIdSchema, lookupProjectQuerySchema, idempotencyKeySchema, MAX_FILE_BYTES, MAX_FILES_PER_COMMIT, fullHashSchema, hashRefSchema, historyQuerySchema, syncQuerySchema, updateBranchRequestSchema } from "@/lib/api/contract";
 import * as service from "./service";
 import { createCommit, type UploadedFile } from "./commit";
 import { suggestCommitMessage } from "./suggest";
@@ -36,6 +36,13 @@ export const handleCreateProject = (request: NextRequest) =>
 
 export const handleGetProject = (request: NextRequest, { params }: Ctx<{ id: string }>) =>
   withApiRoute(request, async (caller) => apiJson(await service.getProject(caller.id, (await params).id)));
+
+export const handleLookupProject = (request: NextRequest) =>
+  withApiRoute(request, async (caller) => {
+    const parsed = lookupProjectQuerySchema.safeParse(Object.fromEntries(request.nextUrl.searchParams));
+    if (!parsed.success) throw notFound();
+    return apiJson(await service.lookupProject(caller.id, parsed.data.owner, parsed.data.slug));
+  });
 
 export const handleListBranches = (request: NextRequest, { params }: Ctx<{ id: string }>) =>
   withApiRoute(request, async (caller) => {

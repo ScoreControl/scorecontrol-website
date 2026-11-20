@@ -109,6 +109,18 @@ describe("GET /api/projects and /api/projects/:id", () => {
   });
 });
 
+describe("GET /api/projects/lookup", () => {
+  it("finds a project by owner username and slug, hiding it from outsiders", async () => {
+    const { project } = await create(owner, "Lookup Me");
+    await member(project.id, viewer, "VIEWER");
+    expect((await projects.lookupProject(owner, "olivia", "lookup-me", db)).project.id).toBe(project.id);
+    expect((await projects.lookupProject(viewer, "olivia", "lookup-me", db)).project.role).toBe("viewer");
+    expect(await failure(projects.lookupProject(outsider, "olivia", "lookup-me", db))).toBe("404 NOT_FOUND");
+    expect(await failure(projects.lookupProject(owner, "adam", "lookup-me", db))).toBe("404 NOT_FOUND");
+    expect(await failure(projects.lookupProject(owner, "olivia", "missing", db))).toBe("404 NOT_FOUND");
+  });
+});
+
 describe("branches", () => {
   async function setup() {
     const { project } = await create(owner, "Branchy");
