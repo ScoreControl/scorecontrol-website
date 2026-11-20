@@ -7,7 +7,7 @@ import { emailSchema, usernameSchema, validate } from "./validation";
 
 let admin: { url: string; key: string; client: SupabaseClient } | undefined;
 
-// Never expose this client: its key bypasses RLS. Only the fixed RPCs below may use it.
+// Never expose this client: its key bypasses RLS. Only the fixed RPCs and deleteAuthAccount below may use it.
 function adminClient(url: string, key: string): SupabaseClient {
   if (admin?.url !== url || admin.key !== key) {
     admin = { url, key, client: createClient(url, key, {
@@ -64,4 +64,16 @@ export async function resolveLoginIdentity(identifier: string): Promise<LoginIde
   if (email.success) return { email: email.data };
   if (!identifier.includes("@")) return findUsernameAccount(validate(usernameSchema, identifier));
   throw new AuthHttpError(400, "INVALID_REQUEST", "Enter a valid email address or username.", { identifier: ["Enter a valid email address or username."] });
+}
+
+/**
+ * Deletes the Supabase auth account. The users_sync_triggers migration then deletes the users row,
+ * which cascades to every project the account owns and every membership it holds.
+ */
+export async function deleteAuthAccount(id: string): Promise<void> {
+  const config = getAuthConfig();
+  const deadline = createAuthDeadline();
+  const client = adminClient(config.url, getSecretKey());
+  const { error } = await deadline.execute(async () => client.auth.admin.deleteUser(id));
+  if (error) throw unavailable("ACCOUNT_DELETE_UNAVAILABLE");
 }

@@ -6,7 +6,10 @@ import { createCookieBridge, AUTH_COOKIE } from "@/lib/auth/cookies";
 const mocks = vi.hoisted(() => ({ createContext: vi.fn(), createEphemeral: vi.fn(), rateLimit: vi.fn(), subjectLimit: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createAuthContext: mocks.createContext, createEphemeralClient: mocks.createEphemeral, createReadOnlyClient: vi.fn() }));
 vi.mock("@/lib/auth/rate-limit", () => ({ enforceRateLimit: mocks.rateLimit, enforceSubjectLimit: mocks.subjectLimit }));
-import { handleChangePassword, handleConfirm, handleClaimUsername, handleForgotPassword, handleResetPassword, handleLogin, handleLogout, handleMe, handleRefresh, handleResend, handleSignup } from "@/lib/auth/routes";
+const store = vi.hoisted(() => ({ findMany: vi.fn(), deleteBlobs: vi.fn() }));
+vi.mock("@/lib/db", () => ({ getDb: () => ({ project: { findMany: store.findMany } }) }));
+vi.mock("@/lib/storage", () => ({ deleteProjectBlobs: store.deleteBlobs }));
+import { handleChangePassword, handleDeleteAccount, handleConfirm, handleClaimUsername, handleForgotPassword, handleResetPassword, handleLogin, handleLogout, handleMe, handleRefresh, handleResend, handleSignup } from "@/lib/auth/routes";
 import * as usernameStore from "@/lib/auth/usernames";
 import { AuthHttpError } from "@/lib/auth/errors";
 import { requireUser } from "@/lib/auth/user";
@@ -482,5 +485,51 @@ describe("plugin login and refresh", () => {
   it("validates the refresh body", async () => {
     expect((await handleRefresh(pluginRequest("/api/auth/refresh", {}))).status).toBe(400);
     expect((await handleRefresh(pluginRequest("/api/auth/refresh", { refreshToken: "x", extra: 1 }))).status).toBe(400);
+  });
+});
+
+describe("delete account", () => {
+  const jwt = (amr: unknown) => `h.${Buffer.from(JSON.stringify({ sub: user.id, amr })).toString("base64url")}.s`;
+  const del = (body: unknown) => {
+    const r = request("/api/auth/account", body, `${AUTH_COOKIE}=session`);
+    return new NextRequest(r.url, { method: "DELETE", body: JSON.stringify(body), headers: r.headers });
+  };
+  beforeEach(() => {
+    store.findMany.mockReset().mockResolvedValue([{ id: "p1" }, { id: "p2" }]);
+    store.deleteBlobs.mockReset().mockResolvedValue(undefined);
+  });
+
+  it("requires the confirmation word and the current password", async () => {
+    const remove = vi.spyOn(usernameStore, "deleteAuthAccount").mockResolvedValue();
+    expect((await handleDeleteAccount(del({ currentPassword: "pw" }))).status).toBe(400);
+    auth.getUser.mockResolvedValue({ data: { user }, error: null });
+    auth.getSession.mockResolvedValue({ data: { session: { access_token: jwt([{ method: "password", timestamp: 0 }]) } } });
+    const response = await handleDeleteAccount(del({ confirm: "DELETE" }));
+    expect((await response.json()).error.code).toBe("CURRENT_PASSWORD_REQUIRED");
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("deletes the account, removes owned project files, and clears cookies", async () => {
+    const remove = vi.spyOn(usernameStore, "deleteAuthAccount").mockResolvedValue();
+    auth.getUser.mockResolvedValue({ data: { user }, error: null });
+    auth.getSession.mockResolvedValue({ data: { session: { access_token: jwt([{ method: "password", timestamp: 0 }]) } } });
+    ephemeral.signInWithPassword.mockResolvedValue({ data: { user, session: {} }, error: null });
+    ephemeral.signOut.mockResolvedValue({ error: null });
+    store.deleteBlobs.mockRejectedValueOnce(new Error("storage down"));
+    const response = await handleDeleteAccount(del({ confirm: "DELETE", currentPassword: "pw" }));
+    expect(response.status).toBe(204);
+    expect(remove).toHaveBeenCalledWith(user.id);
+    expect(store.findMany).toHaveBeenCalledWith({ where: { ownerId: user.id }, select: { id: true } });
+    expect(store.deleteBlobs.mock.calls).toEqual([["p1"], ["p2"]]);
+    expect(response.cookies.get(AUTH_COOKIE)?.maxAge).toBe(0);
+  });
+
+  it("keeps the session when the provider fails to delete", async () => {
+    vi.spyOn(usernameStore, "deleteAuthAccount").mockRejectedValue(new AuthHttpError(503, "ACCOUNT_DELETE_UNAVAILABLE", "x"));
+    auth.getUser.mockResolvedValue({ data: { user }, error: null });
+    auth.getSession.mockResolvedValue({ data: { session: { access_token: jwt([{ method: "recovery", timestamp: Date.now() / 1000 }]) } } });
+    const response = await handleDeleteAccount(del({ confirm: "DELETE" }));
+    expect(response.status).toBe(503);
+    expect(store.deleteBlobs).not.toHaveBeenCalled();
   });
 });

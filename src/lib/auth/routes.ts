@@ -10,13 +10,15 @@ import {
   usernameTaken,
 } from "./errors";
 import { assertMutationOrigin, authJson, errorResponse, logAuthFailure, noStore, readJson } from "./http";
-import { claimUsername, findUsernameAccount, resolveLoginIdentity } from "./usernames";
+import { claimUsername, deleteAuthAccount, findUsernameAccount, resolveLoginIdentity } from "./usernames";
+import { getDb } from "@/lib/db";
+import { deleteProjectBlobs } from "@/lib/storage";
 import { CONFIRM_PATH, HOME_PATH, RESET_PASSWORD_PATH, loginPath, type LoginError } from "./paths";
 import { hasRecentEmailProof, reauthenticationRequired, updatePassword, verifyCurrentPassword } from "./password";
 import { enforceRateLimit, enforceSubjectLimit } from "./rate-limit";
 import { authUser, getCurrentUser, getIdentity } from "./user";
 import {
-  changePasswordSchema, claimUsernameSchema, emailRequestSchema, loginSchema, logoutSchema,
+  changePasswordSchema, claimUsernameSchema, deleteAccountSchema, emailRequestSchema, loginSchema, logoutSchema,
   resetPasswordSchema, signupSchema, tokenHashSchema, validate,
 } from "./validation";
 
@@ -337,6 +339,19 @@ export function handleResetPassword(request: NextRequest) {
   });
 }
 
+/** The current password, unless the session recently proved email control (a reset link). */
+async function requireReauthentication(request: NextRequest, client: AuthContext["client"], execute: AuthContext["execute"],
+  user: { id: string; email: string | null }, currentPassword: string | undefined) {
+  if (await hasRecentEmailProof(client, execute)) return;
+  if (!currentPassword) {
+    throw new AuthHttpError(400, "CURRENT_PASSWORD_REQUIRED", "Enter your current password.",
+      { currentPassword: ["Enter your current password."] });
+  }
+  if (!user.email) throw reauthenticationRequired();
+  await enforceSubjectLimit("login", user.email);
+  await verifyCurrentPassword(user.email, currentPassword, user.id, request.signal);
+}
+
 /** Signed-in password change. Requires the current password unless the session recently proved email control. */
 export function handleChangePassword(request: NextRequest) {
   return run(request, async (getContext) => {
@@ -348,15 +363,7 @@ export function handleChangePassword(request: NextRequest) {
       bridge.clear();
       return errorResponse(unauthenticated());
     }
-    if (!(await hasRecentEmailProof(client, execute))) {
-      if (!input.currentPassword) {
-        throw new AuthHttpError(400, "CURRENT_PASSWORD_REQUIRED", "Enter your current password.",
-          { currentPassword: ["Enter your current password."] });
-      }
-      if (!user.email) throw reauthenticationRequired();
-      await enforceSubjectLimit("login", user.email);
-      await verifyCurrentPassword(user.email, input.currentPassword, user.id, request.signal);
-    }
+    await requireReauthentication(request, client, execute, user, input.currentPassword);
     return authJson(await updatePassword(client, execute, input.password));
   }, true);
 }
@@ -375,4 +382,28 @@ export function handleClaimUsername(request: NextRequest) {
     const username = await claimUsername(user.id, input.username);
     return authJson({ user: { ...user, username } });
   }, true);
+}
+
+/**
+ * DELETE /api/auth/account (cookie sessions only). Re-checks the password like a password change,
+ * deletes the auth account (the users trigger cascades owned projects and memberships), then removes
+ * the owned projects' files from Storage on a best-effort basis and clears the session cookies.
+ */
+export function handleDeleteAccount(request: NextRequest) {
+  return run(request, async (getContext) => {
+    const input = validate(deleteAccountSchema, await readJson(request));
+    await enforceRateLimit(request, "login");
+    const { client, bridge, execute } = getContext();
+    const user = await execute(() => getIdentity(client));
+    if (!user) {
+      bridge.clear();
+      return errorResponse(unauthenticated());
+    }
+    await requireReauthentication(request, client, execute, user, input.currentPassword);
+    const owned = await getDb().project.findMany({ where: { ownerId: user.id }, select: { id: true } });
+    await deleteAuthAccount(user.id);
+    await Promise.all(owned.map((project) => deleteProjectBlobs(project.id).catch(() => {})));
+    bridge.clear(true);
+    return noStore(new NextResponse(null, { status: 204 }));
+  });
 }

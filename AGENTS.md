@@ -92,6 +92,7 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-11-19, `feat/person1-api` (Guy):** `GET /api/projects/lookup?owner=&slug=` for `/{username}/{slug}` pages (404 for anyone who can't see the project). Next.js 16.4.2 → 16.4.6 for five security advisories (remaining `npm audit` items are Prisma CLI dev tooling; the suggested fix downgrades Prisma, so skipped). `DELETE /api/auth/account` (cookie only, `confirm: "DELETE"` plus current password or a recent reset link; the users trigger cascades owned projects, then Storage cleanup is best effort); the password re-check is now shared with password change. 328/328 tests pass.
 - **2026-11-13, `feat/backend-basics` (Guy):** Per-user rate limits on commits and suggestions (60 per 5 min each, plus per-IP and global ceilings); `PATCH /api/projects/:id` (rename, slug fixed) and owner-only `DELETE` with best-effort Storage cleanup (`deleteProjectBlobs`); member routes in `src/lib/projects/members.ts` (admins manage editors/viewers, only the owner manages admins, anyone can leave; new error `MEMBER_EXISTS`). Contract section 9a. 324/324 tests pass.
 - **2026-11-13, `feat/plugin-api` (Guy):** Added CI (`.github/workflows/ci.yml`: prisma validate, lint, typecheck, tests, build; no secrets, placeholder env for the build) and `tests/api/http.test.ts`, which drives every project route through its real route module (auth wrapper, multipart, catch-all, base64) on PGlite with only Supabase faked. Every commit on the branch passes the suite. 318/318 tests pass.
 - **2026-11-13, `feat/plugin-api` (Guy):** Added `POST /api/projects/:id/commit-message-suggestions` (contract section 9) with a free rule-based writer (`src/lib/suggestions/`, model `scorecontrol/rules-v1`): a regex MusicXML outline (title, parts, measures) and a measure-level diff produce messages like "Edit bars 2–3 in Violin; add 1 measure". Compressed `.mxl`/`.mscz` get "Update <path>". No LLM yet (decision: free first; Claude Haiku 5.5 later behind `suggestCommitMessage`, falling back to the rules). Not done: per-user rate limit and daily cost cap (not needed until an LLM is added). 316/316 tests pass.
@@ -122,12 +123,14 @@ Newest first.
 - **2026-10-20, `user-auth` (Oliver van der Kouwe):** Supabase cookie-session auth API (signup, login, logout, me, username, password reset/change, email confirm). Added a private `scorecontrol_auth.usernames` registry with a signup trigger and service-role RPCs, Upstash rate limiting, Vitest and Playwright suites, and `docs/AUTH_API.md` and `docs/ENVIRONMENT.md`. Not merged to `main` yet.
 - **2026-10-15, `main` (Guy):** Scaffolded Next.js 16 with TypeScript, Tailwind, and ESLint. Added Supabase and Prisma 7 (pinned), the Prisma client generated on install, the Supabase CLI linked to the hosted project, the env template, Node engine versions, and README setup instructions.
 
-## Current branch TODOs: `feat/backend-basics`
+## Current branch TODOs: `feat/person1-api`
 
 - [x] Plugin API (contract sections 5–9), CI, end-to-end route tests (merged in PR #10).
 - [x] Hosted database migrations applied (2026-11-12; `prisma migrate status` up to date).
 - [x] Rate limits on commits and suggestions; project rename and delete; member routes (contract 9a).
-- [ ] Open a PR for `feat/backend-basics` → `main`.
+- [x] Merged `feat/backend-basics` (PR #11).
+- [x] Project lookup route, Next.js security upgrade, account deletion route.
+- [ ] Open a PR for `feat/person1-api` → `main`.
 - [ ] Review `docs/api-contract.md` (including 9a) with the plugin developer and Ryan.
 - [ ] Deploy: pick a host. Vercel caps request bodies at 4.5 MB, so either host elsewhere (Render, Fly, Railway) or add direct-to-Storage signed uploads (a contract change for the plugin).
 - [ ] Production env: Upstash Redis (required in production), `SUPABASE_SECRET_KEY`, `APP_ORIGIN`, `DATABASE_URL`; add the production `/auth/confirm` URL to Supabase redirect URLs.
@@ -143,4 +146,3 @@ Newest first.
 - [ ] Archive Ryan's superseded `ui/ux-designs` branch (ask Ryan).
 - [ ] Ask Oliver to fix the flaky test in `tests/auth/supabase-sdk.test.ts:196`.
 - [ ] Enforce 100 files per project (today: 100 per commit), if the team still wants it.
-- [ ] Account deletion route (the users trigger already cascades projects).
