@@ -40,11 +40,15 @@ Keep this file current: update the change log and the branch TODOs with every ch
 | `src/lib/api/contract.ts` | Plugin/web API contract: zod schemas, types, error codes. Shared with the mock server; no server-only imports. Written version: `docs/api-contract.md`. |
 | `src/lib/db.ts` | Shared Prisma client (`getDb()`). Bypasses RLS: scope every query by the verified user and role. |
 | `src/lib/supabase/` | Supabase server and proxy clients. |
+| `src/lib/llm/` | Claude Haiku 5.5: client (`ANTHROPIC_API_KEY`), daily spend caps and the one-hour pause (`budget.ts`), and `generate`, which never throws and returns a failure reason for the rule-based fallback. |
+| `src/lib/suggestions/` | Commit text: `rules.ts` (free), `llm.ts` (prompt and cleanup for Claude), `musicxml.ts` (regex outline). |
+| `src/lib/jobs/` | Postgres job queue (`runner.ts`), handlers (`commit-summary.ts`, `score-metadata.ts`), `runJobsAfterResponse` (`after()`), and the cron sweep `/api/internal/jobs`. |
+| `src/lib/scores/metadata.ts` | MusicXML header facts for `score_metadata`. Not the diff engine's `parsed_ast`. |
 | `src/app/api/auth/*`, `src/app/auth/confirm` | Auth route handlers (thin re-exports of `src/lib/auth/routes.ts`). |
 | `src/proxy.ts` | Refreshes sessions on page requests. It does not authorize anything. |
 | `src/generated/prisma/` | Generated Prisma client (gitignored). |
 | `docs/` | `api-contract.md`, `AUTH_API.md`, `ENVIRONMENT.md`, `DATABASE_SCHEMA.md`; meeting handouts (PDFs) in `docs/handouts/` |
-| `tests/` | `api/`, `auth/`, and `db/` (Vitest), `smoke/` and `integration/` (Playwright) |
+| `tests/` | `api/`, `auth/`, `db/`, `jobs/`, `llm/`, `scores/`, `suggestions/` (Vitest), `smoke/` and `integration/` (Playwright) |
 
 ## Commands
 
@@ -79,6 +83,9 @@ Known risks and traps. Update or remove an item when it's resolved.
 - **`projects.slug` is required and unique per owner.** The create route must generate it and retry on a collision (`sonata-in-d-2`).
 - **Commit hashes:** the server computes them from canonical JSON (`docs/api-contract.md` §2). Never accept a hash from the client, and keep `created_at` in the hash identical to the stored value (millisecond precision).
 - **Request body limits:** `readJson` caps JSON at 8 KB (auth only). Multipart commits need their own streaming limit, and serverless hosts may cap bodies well below 25 MB (contract §11, "Large uploads").
+- **The `jobs` migration (`20261123000000_background_jobs`) isn't on the hosted database yet.** Commits fail until `npx prisma migrate deploy` runs, because the commit transaction now inserts job rows.
+- **LLM spend:** the API key is Oliver's personal key ($15 hard cap in the Console). Keep the daily caps (`LLM_DAILY_*_CAP_USD`) at or below the defaults until the new billing system is decided. Never call the API from tests: `vitest.config.mts` blanks `ANTHROPIC_API_KEY`, and tests pass a fake `generate`.
+- **Job handlers must be idempotent.** A job can run twice (a crashed run is retried after its 2-minute claim lapses). Write with `WHERE ... IS NULL` or an upsert.
 - **Flaky test:** `tests/auth/supabase-sdk.test.ts:196` can fail across a second boundary. Re-run before assuming a real failure.
 
 ## Git workflow
@@ -92,6 +99,13 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-11-23, `feat/llm-commit-message-suggestions` (Oliver):** Person 2's items that don't depend on the diff engine.
+    - **LLM suggestions:** Claude Haiku 5.5 behind `suggestCommitMessage` (`@anthropic-ai/sdk` pinned at 1.8.0): structured output, thinking off, effort `low`, SDK retries with backoff (2 retries, 4 s per attempt, 7 s total), rule-based fallback on any failure. `model` says which one answered.
+    - **Spend control:** daily caps per user ($0.05) and per deployment ($0.50) in Upstash or memory, reserved before each call and settled to the real cost; key or billing errors (400-404) pause all calls for an hour. Production without Redis means no LLM calls.
+    - **Background jobs:** new `jobs` table (migration `20261123000000_background_jobs`, RLS on), claimed with `FOR UPDATE SKIP LOCKED`, 5 attempts with 1/2/4/8-minute backoff, started by `after()` and swept by `GET/POST /api/internal/jobs` (`CRON_SECRET`). Cron setup for Supabase or Vercel in `docs/ENVIRONMENT.md`.
+    - **`commits.ai_summary`:** a `COMMIT_SUMMARY` job per commit without `aiSummary` (Claude within the author's cap, else the rules).
+    - **`score_metadata`:** a `SCORE_METADATA` job per new MusicXML blob (title, creators, key, meter, tempo, measures, parts). `parsed_ast` is left to the diff team.
+    - Not done (needs the diff engine): `parsed_ast`, pull request routes, `ai_conflict_notes`. 349/349 tests pass.
 - **2026-11-13, `feat/backend-basics` (Guy):** Per-user rate limits on commits and suggestions (60 per 5 min each, plus per-IP and global ceilings); `PATCH /api/projects/:id` (rename, slug fixed) and owner-only `DELETE` with best-effort Storage cleanup (`deleteProjectBlobs`); member routes in `src/lib/projects/members.ts` (admins manage editors/viewers, only the owner manages admins, anyone can leave; new error `MEMBER_EXISTS`). Contract section 9a. 324/324 tests pass.
 - **2026-11-13, `feat/plugin-api` (Guy):** Added CI (`.github/workflows/ci.yml`: prisma validate, lint, typecheck, tests, build; no secrets, placeholder env for the build) and `tests/api/http.test.ts`, which drives every project route through its real route module (auth wrapper, multipart, catch-all, base64) on PGlite with only Supabase faked. Every commit on the branch passes the suite. 318/318 tests pass.
 - **2026-11-13, `feat/plugin-api` (Guy):** Added `POST /api/projects/:id/commit-message-suggestions` (contract section 9) with a free rule-based writer (`src/lib/suggestions/`, model `scorecontrol/rules-v1`): a regex MusicXML outline (title, parts, measures) and a measure-level diff produce messages like "Edit bars 2–3 in Violin; add 1 measure". Compressed `.mxl`/`.mscz` get "Update <path>". No LLM yet (decision: free first; Claude Haiku 5.5 later behind `suggestCommitMessage`, falling back to the rules). Not done: per-user rate limit and daily cost cap (not needed until an LLM is added). 316/316 tests pass.
@@ -122,7 +136,16 @@ Newest first.
 - **2026-10-20, `user-auth` (Oliver van der Kouwe):** Supabase cookie-session auth API (signup, login, logout, me, username, password reset/change, email confirm). Added a private `scorecontrol_auth.usernames` registry with a signup trigger and service-role RPCs, Upstash rate limiting, Vitest and Playwright suites, and `docs/AUTH_API.md` and `docs/ENVIRONMENT.md`. Not merged to `main` yet.
 - **2026-10-15, `main` (Guy):** Scaffolded Next.js 16 with TypeScript, Tailwind, and ESLint. Added Supabase and Prisma 7 (pinned), the Prisma client generated on install, the Supabase CLI linked to the hosted project, the env template, Node engine versions, and README setup instructions.
 
-## Current branch TODOs: `feat/backend-basics`
+## Current branch TODOs: `feat/llm-commit-message-suggestions`
+
+- [x] Claude Haiku 5.5 suggestions with retries, fallback, daily caps, and pause on key errors.
+- [x] Background job queue, `ai_summary` job, `score_metadata` job, cron sweep route.
+- [ ] Oliver: put `ANTHROPIC_API_KEY` in `.env.local` and the host's environment (never commit it); set `CRON_SECRET`; schedule the sweep (`docs/ENVIRONMENT.md`).
+- [ ] Apply `20261123000000_background_jobs` to the hosted database (`npx prisma migrate deploy`) before deploying this branch.
+- [ ] Open a PR for this branch → `main`.
+- [ ] Diff team: agree the `parsed_ast` shape and the diff/merge interface; then PR routes and `ai_conflict_notes`.
+
+## Earlier branch TODOs: `feat/backend-basics`
 
 - [x] Plugin API (contract sections 5–9), CI, end-to-end route tests (merged in PR #10).
 - [x] Hosted database migrations applied (2026-11-12; `prisma migrate status` up to date).
@@ -132,7 +155,7 @@ Newest first.
 - [ ] Deploy: pick a host. Vercel caps request bodies at 4.5 MB, so either host elsewhere (Render, Fly, Railway) or add direct-to-Storage signed uploads (a contract change for the plugin).
 - [ ] Production env: Upstash Redis (required in production), `SUPABASE_SECRET_KEY`, `APP_ORIGIN`, `DATABASE_URL`; add the production `/auth/confirm` URL to Supabase redirect URLs.
 - [ ] Custom SMTP before launch (Supabase's built-in email is heavily rate-limited; Resend free tier needs a verified domain).
-- [ ] Optional LLM suggestions (Claude Haiku 5.5, needs an API key; retry with backoff, fall back to the rules).
+- [x] LLM suggestions (done on `feat/llm-commit-message-suggestions`).
 - [ ] Guy: create the Google OAuth client (redirect URI `https://<project-ref>.supabase.co/auth/v1/callback`) and enable Google in Supabase → Authentication → Sign In / Providers.
 - [ ] Guy: add `http://localhost:3000/auth/confirm` to Supabase → Authentication → URL Configuration → Redirect URLs.
 - [ ] Ryan: Google button, username form, and the project, history, members, and settings pages.

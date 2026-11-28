@@ -140,6 +140,8 @@ The project owner (`projects.owner_id`) can do everything. Other people are adde
 
 When a MusicXML or MuseScore blob is uploaded, a parser can read the title, composer, arranger, lyricist, opening key, meter, tempo, measure count, and the list of parts (instruments) into `score_metadata`, keyed by blob. Because blobs never change, this metadata is versioned automatically: comparing C1's and C5's metadata answers "when did we add the viola?"
 
+This is filled today for uncompressed MusicXML by the `SCORE_METADATA` background job (`src/lib/scores/metadata.ts`), once per new blob. `blobs.parsed_ast` is separate and stays empty until the diff/merge team's parser exists: its shape is theirs to define.
+
 ---
 
 ## Part 2: Reading the schema and PostgreSQL
@@ -288,6 +290,8 @@ Notation: `||` means exactly one, `o|` zero or one, and `o{` zero or more. For e
 | `branches` | Name → head commit. Unique name per project. `archived_at` hides a branch without deleting it. | Yes |
 | `tags` | Name → fixed commit. | Rarely |
 | `pull_requests` | Proposal to merge one branch into another, numbered per project. `ai_conflict_notes` caches LLM conflict explanations. | Yes |
+| `idempotency_keys` | Stored commit responses for retried requests (24 hours). | Insert only |
+| `jobs` | Background work queue: `kind` (`COMMIT_SUMMARY`, `SCORE_METADATA`), `payload`, `status`, `attempts`, `run_after`. Unique per `(kind, dedupe_key)`. Server-only (RLS on, no policies). | Yes |
 
 Supported file formats (`FileFormat`): `MUSICXML`, `MXL` (compressed MusicXML), `MSCZ` (compressed MuseScore), `MSCX` (uncompressed MuseScore), and `OTHER` (PDFs, audio). Every format is versioned the same way; only parsing and rendering depend on the format.
 

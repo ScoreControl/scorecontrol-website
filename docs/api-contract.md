@@ -300,6 +300,8 @@ After writing the file into the score, the plugin updates its embedded metadata 
 - **Advisory only:** errors, timeouts (about 10 seconds), and `429` must never block committing. The plugin falls back to an empty message box, and the user can always edit the suggestion.
 - To keep `summary`, send it as `aiSummary` in the commit metadata.
 - Per-user rate limit and a daily cost cap. The provider sits behind one `suggestCommitMessage(diff)` function so it can be swapped.
+- **Implemented (2026-11-23):** `model` is `anthropic/claude-haiku-5-5` when Claude wrote the text, or `scorecontrol/rules-v1` when the server used its rules: no API key configured, the caller's or the deployment's daily cap reached, a timeout (about 7 seconds), a refusal, or any API error. `basis` always describes the input (`simple_diff` or `initial_commit`). Compressed files (`.mxl`, `.mscz`) always get the rules.
+- **`aiSummary` when the plugin doesn't send one:** the server writes `commits.ai_summary` in the background after the commit (Claude within the author's daily cap, otherwise the rule-based summary). It appears in commit detail within seconds, or a few minutes if a retry is needed.
 
 ## 9a. Project settings and members (web app)
 
