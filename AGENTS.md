@@ -99,6 +99,7 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-11-28, `feat/llm-commit-message-suggestions` (Oliver):** Upgraded `next` and `eslint-config-next` from 16.4.2 to 16.4.6 (pinned) for seven Next.js advisories (cache disclosure and poisoning, Edge cookie exposure, image optimizer SVG bypass); `next build` refused to finish on 16.4.2. Build passes with real env and with CI's placeholder env. Verified the Claude API path live (7 checks on a scratch script, not in the repo). Still open in `npm audit`: Prisma's transitive `effect` (only "fix" is a Prisma downgrade) and dev-only lint packages.
 - **2026-11-23, `feat/llm-commit-message-suggestions` (Oliver):** Person 2's items that don't depend on the diff engine.
     - **LLM suggestions:** Claude Haiku 5.5 behind `suggestCommitMessage` (`@anthropic-ai/sdk` pinned at 1.8.0): structured output, thinking off, effort `low`, SDK retries with backoff (2 retries, 4 s per attempt, 7 s total), rule-based fallback on any failure. `model` says which one answered.
     - **Spend control:** daily caps per user ($0.05) and per deployment ($0.50) in Upstash or memory, reserved before each call and settled to the real cost; key or billing errors (400-404) pause all calls for an hour. Production without Redis means no LLM calls.
