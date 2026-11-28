@@ -1,0 +1,85 @@
+import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
+import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
+import type * as z from "zod";
+import { getAnthropic, LLM_MODEL, PRICE_NANO } from "./client";
+import { getBudget, type Budget } from "./budget";
+
+/**
+ * One structured-output call to Claude Haiku 5.5, inside the spend caps. Never throws: every failure
+ * comes back as a reason, and callers fall back to their rule-based text.
+ *
+ * Retries: the SDK retries 408, 409, 429, 5xx, and connection errors itself (exponential backoff,
+ * honoring retry-after) up to `maxRetries` times, each attempt limited to `timeoutMs`; `deadlineMs`
+ * bounds the whole call. Errors that mean the key itself is unusable (400-404, including a 402 when the
+ * credit runs out) pause every call for an hour, so a dead key isn't hit on each request.
+ */
+
+export type LlmFailure = "disabled" | "skipped" | "paused" | "over_budget" | "refused" | "invalid" | "unavailable";
+export type LlmResult<T> = { ok: true; output: T } | { ok: false; reason: LlmFailure };
+
+export type LlmRequest<S extends z.ZodType> = {
+  /** Whose daily cap pays for the call. */
+  userId: string;
+  system: string;
+  prompt: string;
+  schema: S;
+  maxTokens: number;
+  timeoutMs: number;
+  deadlineMs: number;
+};
+export type LlmDeps = { client: Pick<Anthropic, "messages"> | null; budget: Budget | null };
+export type Generate = <S extends z.ZodType>(request: LlmRequest<S>) => Promise<LlmResult<z.infer<S>>>;
+
+const MAX_RETRIES = 2;
+const KEY_PROBLEMS = new Set([400, 401, 402, 403, 404]);
+
+/** Worst case for a prompt: about 3 characters per token, plus every output token allowed. */
+export function estimateNano(system: string, prompt: string, maxTokens: number) {
+  return (Math.ceil((system.length + prompt.length) / 3) + 100) * PRICE_NANO.input + maxTokens * PRICE_NANO.output;
+}
+
+export function costNano(usage: Anthropic.Usage) {
+  const input = usage.input_tokens + (usage.cache_creation_input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0);
+  return input * PRICE_NANO.input + usage.output_tokens * PRICE_NANO.output;
+}
+
+export async function generateWith<S extends z.ZodType>(deps: LlmDeps, request: LlmRequest<S>): Promise<LlmResult<z.infer<S>>> {
+  const { client, budget } = deps;
+  if (!client || !budget) return { ok: false, reason: "disabled" };
+  if (await budget.paused()) return { ok: false, reason: "paused" };
+  const estimate = estimateNano(request.system, request.prompt, request.maxTokens);
+  const reservation = await budget.reserve(request.userId, estimate);
+  if (!reservation) return { ok: false, reason: "over_budget" };
+
+  let response;
+  try {
+    response = await client.messages.parse({
+      model: LLM_MODEL,
+      max_tokens: request.maxTokens,
+      system: request.system,
+      messages: [{ role: "user", content: request.prompt }],
+      // Short, schema-shaped answers: no thinking and low effort keep latency and cost down.
+      thinking: { type: "disabled" },
+      output_config: { effort: "low", format: zodOutputFormat(request.schema) },
+    }, { timeout: request.timeoutMs, maxRetries: MAX_RETRIES, signal: AbortSignal.timeout(request.deadlineMs) });
+  } catch (error) {
+    if (error instanceof Anthropic.APIError && error.status !== undefined) {
+      // An HTTP error response means no tokens were generated.
+      await reservation.settle(0);
+      if (KEY_PROBLEMS.has(error.status)) await budget.pause();
+      return { ok: false, reason: "unavailable" };
+    }
+    // Timeouts and aborts may still be billed, and a parse failure was; keep the estimate counted.
+    await reservation.settle(estimate);
+    return { ok: false, reason: error instanceof Anthropic.APIError ? "unavailable" : "invalid" };
+  }
+
+  await reservation.settle(costNano(response.usage));
+  if (response.stop_reason === "refusal") return { ok: false, reason: "refused" };
+  if (response.stop_reason !== "end_turn" || response.parsed_output == null) return { ok: false, reason: "invalid" };
+  return { ok: true, output: response.parsed_output as z.infer<S> };
+}
+
+/** generateWith on the app's client and budget. */
+export const generate: Generate = (request) => generateWith({ client: getAnthropic(), budget: getBudget() }, request);
