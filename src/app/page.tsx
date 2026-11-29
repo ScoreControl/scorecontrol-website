@@ -33,18 +33,26 @@ export default async function Home() {
           ) 
           }
          
-    
-          <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          { !user ? (<Link
-            href="/login"
-            className="rounded-lg bg-blue-600 px-6 py-3 text-white hover:bg-blue-700"
-          >
-            Log In
-          </Link>) : (
-            <LogoutButton />
-          )}
-        </div>
-    
+          <div className="flex flex-col gap-4 items-center sm:flex-col">
+            <div className="flex flex-col gap-4 gap-y-12 text-base font-medium sm:flex-row">
+              { !user ? (<Link
+                href="/login"
+                className="rounded-lg bg-blue-600 px-6 py-3 text-white hover:bg-blue-700"
+              >
+                Log In
+              </Link>) : (
+                <LogoutButton />
+              )}
+            </div>
+             <Link
+          href="/landing"
+          className="rounded-lg bg-blue-600 px-6 py-3 text-white hover:bg-blue-700">
+            Landing Page
+          </Link>
+          </div>
+
+          
+           
           <footer className="mt-10 flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-[#59636e]">
             <a href="#" className="hover:text-[#0969da]">Terms</a>
             <a href="#" className="hover:text-[#0969da]">Privacy</a>

@@ -10,6 +10,7 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-hero: var(--font-barlow-condensed, Arial), Helvetica, sans-serif;
 }
 
 @theme {
@@ -30,4 +31,30 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
+}
+
+@keyframes hero-enter-rise {
+  from {
+    opacity: 0;
+    transform: translateY(clamp(2.5rem, 6vw, 6rem));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-enter {
+    animation: hero-enter-rise 550ms ease-in-out both;
+  }
+
+  .hero-enter-headphones {
+    animation-delay: 300ms;
+  }
+
+  .hero-enter-tagline {
+    animation-delay: 600ms;
+  }
 }

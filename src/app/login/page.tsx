@@ -60,7 +60,7 @@ export default function LoginPage() {
       >
         <h1
           id="login-heading"
-          className="text-center text-3xl font-bold tracking-tight text-primary sm:text-4xl"
+          className="text-center text-3xl font-hero font-bold tracking-tight text-primary sm:text-4xl"
         >
           Sign in to ScoreControl.
         </h1>
