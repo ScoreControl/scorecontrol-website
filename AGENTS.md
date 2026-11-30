@@ -99,6 +99,7 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-11-29, `feat/llm-commit-message-suggestions` (Oliver):** Pre-PR review. Moved the rule-based draft inside `<score_data>` in the Claude prompt (`describeChange`), since it quotes part names from the user's file; the prompt test now checks that a hostile draft can't close the block. Lint, typecheck, CI-style build, and 349/349 tests pass. Known follow-ups, not blockers: finished `jobs` rows are never cleaned up; the bar-number comparison in `musicxml.ts` makes an inserted bar look like every later bar changed (the diff engine replaces it).
 - **2026-11-28, `feat/llm-commit-message-suggestions` (Oliver):** Upgraded `next` and `eslint-config-next` from 16.4.2 to 16.4.6 (pinned) for seven Next.js advisories (cache disclosure and poisoning, Edge cookie exposure, image optimizer SVG bypass); `next build` refused to finish on 16.4.2. Build passes with real env and with CI's placeholder env. Verified the Claude API path live (7 checks on a scratch script, not in the repo). Still open in `npm audit`: Prisma's transitive `effect` (only "fix" is a Prisma downgrade) and dev-only lint packages.
 - **2026-11-23, `feat/llm-commit-message-suggestions` (Oliver):** Person 2's items that don't depend on the diff engine.
     - **LLM suggestions:** Claude Haiku 5.5 behind `suggestCommitMessage` (`@anthropic-ai/sdk` pinned at 1.8.0): structured output, thinking off, effort `low`, SDK retries with backoff (2 retries, 4 s per attempt, 7 s total), rule-based fallback on any failure. `model` says which one answered.
@@ -143,7 +144,9 @@ Newest first.
 - [x] Background job queue, `ai_summary` job, `score_metadata` job, cron sweep route.
 - [ ] Oliver: put `ANTHROPIC_API_KEY` in `.env.local` and the host's environment (never commit it); set `CRON_SECRET`; schedule the sweep (`docs/ENVIRONMENT.md`).
 - [ ] Apply `20261123000000_background_jobs` to the hosted database (`npx prisma migrate deploy`) before deploying this branch.
+- [x] Pre-PR review (2026-11-29): checks pass, prompt hardening fixed.
 - [ ] Open a PR for this branch → `main`.
+- [ ] Follow-up: delete or archive `DONE` job rows older than a few days (the sweep could do it).
 - [ ] Diff team: agree the `parsed_ast` shape and the diff/merge interface; then PR routes and `ai_conflict_notes`.
 
 ## Earlier branch TODOs: `feat/backend-basics`
