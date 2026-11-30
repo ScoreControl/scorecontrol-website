@@ -6,7 +6,7 @@ import { Redis } from "@upstash/redis";
 import { getAppOrigin } from "./config";
 import { AuthHttpError, rateLimited, unavailable } from "./errors";
 
-type Action = "login" | "signup" | "resend" | "recover" | "confirm" | "refresh" | "commit" | "suggest";
+type Action = "login" | "signup" | "resend" | "recover" | "confirm" | "refresh" | "commit" | "suggest" | "pull" | "merge";
 type Policy = { limit: number; window: "5 m" | "1 h"; ms: number };
 const policies: Record<Action, Policy> = {
   login: { limit: 30, window: "5 m", ms: 5 * 60_000 },
@@ -17,6 +17,8 @@ const policies: Record<Action, Policy> = {
   refresh: { limit: 60, window: "5 m", ms: 5 * 60_000 },
   commit: { limit: 120, window: "5 m", ms: 5 * 60_000 },
   suggest: { limit: 120, window: "5 m", ms: 5 * 60_000 },
+  pull: { limit: 60, window: "5 m", ms: 5 * 60_000 },
+  merge: { limit: 60, window: "5 m", ms: 5 * 60_000 },
 };
 // Per-account quotas bound distributed guessing/email flooding against one address.
 const subjectPolicies: Partial<Record<Action, Policy>> = {
@@ -26,6 +28,9 @@ const subjectPolicies: Partial<Record<Action, Policy>> = {
   // Per user id: uploads and diffing are the expensive project routes.
   commit: { limit: 60, window: "5 m", ms: 5 * 60_000 },
   suggest: { limit: 60, window: "5 m", ms: 5 * 60_000 },
+  // Pull requests: opening is cheap but spammable; merging runs the score engine.
+  pull: { limit: 30, window: "5 m", ms: 5 * 60_000 },
+  merge: { limit: 20, window: "5 m", ms: 5 * 60_000 },
 };
 const localBuckets = new Map<string, { count: number; reset: number }>();
 let remote: { signature: string; limits: Map<string, Ratelimit>; redis: Redis } | undefined;

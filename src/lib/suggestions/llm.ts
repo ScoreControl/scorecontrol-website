@@ -1,7 +1,7 @@
 import * as z from "zod";
 import { readMusicXml, type ScoreOutline } from "./musicxml";
 import { fit, type FileVersion, type Suggestion } from "./rules";
-import { cut } from "./text";
+import { cut, quoteData as quote } from "./text";
 import { engineLines } from "./engine";
 import type { EngineChange } from "@/lib/engine/schema";
 import type { Generate, LlmResult } from "@/lib/llm/generate";
@@ -42,8 +42,6 @@ export const writtenSchema = z.object({ message: z.string(), summary: z.string()
 const MAX_MEASURE_CHARS = 700;
 const MAX_MEASURES_CHARS = 6000;
 
-/** Keeps user text from closing the data block early. */
-const quote = (text: string) => text.replace(/<\/?score_data/gi, (tag) => tag.replace("<", "&lt;"));
 function compact(xml: string | undefined) {
   if (xml === undefined) return "(absent)";
   const text = xml.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();

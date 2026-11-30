@@ -335,6 +335,8 @@ enum JobKind {
   COMMIT_SUMMARY
   /// Fill score_metadata for a new MusicXML blob. Payload: { blobId }.
   SCORE_METADATA
+  /// Write pull_requests.ai_conflict_notes for a failed merge's conflicts. Payload: { pullRequestId, userId }.
+  CONFLICT_NOTES
 
   @@map("job_kind")
 }
@@ -399,8 +401,8 @@ model PullRequest {
   /// The merge commit created on the target branch.
   mergeCommitId   String?           @map("merge_commit_id") @db.Uuid
   mergedById      String?           @map("merged_by_id") @db.Uuid
-  /// Cached LLM explanations of conflict-resolution trade-offs, keyed by measure and voice,
-  /// e.g. {"measure_12_alto": "Option A keeps parallel motion..."}, so each conflict is explained once.
+  /// The last failed merge's conflicts, {sourceHead, targetHead, conflicts: [{key, layer, location, ..., note}]},
+  /// with Claude's plain-language note per conflict filled in once by the CONFLICT_NOTES job. Cleared on merge.
   aiConflictNotes Json?             @map("ai_conflict_notes")
   mergedAt        DateTime?         @map("merged_at") @db.Timestamptz(3)
   closedAt        DateTime?         @map("closed_at") @db.Timestamptz(3)

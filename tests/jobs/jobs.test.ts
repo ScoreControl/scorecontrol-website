@@ -50,6 +50,7 @@ const jobsFor = (hash: string) => pg.query<{ status: string; attempts: number; l
 const handlersWith = (generate: Generate): JobHandlers => ({
   COMMIT_SUMMARY: (payload, context) => summarizeCommit(payload, context, download, generate),
   SCORE_METADATA: (payload, context) => extractScoreMetadata(payload, context, download),
+  CONFLICT_NOTES: async () => "Not under test here.",
 });
 const llm = (output: { message: string; summary: string }) => vi.fn(async () => ({ ok: true, output })) as unknown as Generate;
 const failing = (reason: string) => vi.fn(async () => ({ ok: false, reason })) as unknown as Generate;

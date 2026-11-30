@@ -43,6 +43,11 @@ import * as blobRoute from "@/app/api/projects/[id]/blobs/[sha256]/route";
 import * as suggestRoute from "@/app/api/projects/[id]/commit-message-suggestions/route";
 import * as membersRoute from "@/app/api/projects/[id]/members/route";
 import * as memberRoute from "@/app/api/projects/[id]/members/[userId]/route";
+import * as pullsRoute from "@/app/api/projects/[id]/pulls/route";
+import * as pullRoute from "@/app/api/projects/[id]/pulls/[number]/route";
+import * as pullChangesRoute from "@/app/api/projects/[id]/pulls/[number]/changes/route";
+import * as pullMergeRoute from "@/app/api/projects/[id]/pulls/[number]/merge/route";
+import { listPullRequestsResponseSchema, mergeResponseSchema, pullChangesResponseSchema, pullRequestResponseSchema } from "@/lib/api/contract";
 
 const pg = new PGlite();
 const server = new PGLiteSocketServer({ db: pg, port: 0, host: "127.0.0.1" });
@@ -95,6 +100,7 @@ afterAll(async () => { await prisma?.$disconnect(); await server.stop(); await p
 beforeEach(() => { vi.stubEnv("APP_ORIGIN", ORIGIN); vi.spyOn(console, "error").mockImplementation(() => {}); });
 
 describe("project API over HTTP", () => {
+
   it("runs the plugin's whole flow: create, commit, sync, history, pull, branch, fork, suggest", async () => {
     // Create a project.
     const created = await body(await projectsRoute.POST(req("POST", "/api/projects", { token: OWNER, json: { name: "Étude No. 1" } })));
@@ -212,5 +218,37 @@ describe("project API over HTTP", () => {
     expect(await code(branchRoute.GET(req("GET", `/api/projects/${id}/branches/main`, { token: OWNER }), ctx({ id, name: ["main"] })))).toBe("404 NOT_FOUND");
     expect(await code(blobRoute.GET(req("GET", `/api/projects/${id}/blobs/${"a".repeat(64)}`, { token: OWNER }), ctx({ id, sha256: "a".repeat(64) })))).toBe("404 NOT_FOUND");
     expect(await code(commitRoute.GET(req("GET", `/api/projects/${id}/commits/xyz`, { token: OWNER }), ctx({ id, hash: "xyz" })))).toBe("404 NOT_FOUND");
+  });
+
+  it("opens, reviews, and merges a pull request (contract section 9b)", async () => {
+    const id: string = (await body(await projectsRoute.POST(req("POST", "/api/projects", { token: OWNER, json: { name: "Pull flow" } })))).json.data.project.id;
+    await pg.query("insert into project_members (project_id, user_id, role) values ($1, $2, 'EDITOR'), ($1, $3, 'VIEWER')", [id, editor, viewer]);
+    const files = [{ field: "f0", path: "etude.musicxml" }];
+    const c1 = (await body(await commitsRoute.POST(req("POST", `/api/projects/${id}/commits`, {
+      token: OWNER, form: commitForm({ branch: "main", parentHash: null, message: "Start", files }, { f0: score(["a"]) }) }), ctx({ id })))).json.data.commit.hash;
+    const c2 = (await body(await commitsRoute.POST(req("POST", `/api/projects/${id}/commits`, {
+      token: EDITOR, form: commitForm({ branch: "main", parentHash: c1, newBranch: { name: "edith/idea" }, message: "Idea", files }, { f0: score(["b"]) }) }), ctx({ id })))).json.data.commit.hash;
+
+    const created = await body(await pullsRoute.POST(req("POST", `/api/projects/${id}/pulls`, { token: EDITOR, json: { title: "My idea", source: "edith/idea", target: "main" } }), ctx({ id })));
+    expect(created.status).toBe(201);
+    expect(pullRequestResponseSchema.parse(created.json.data).pullRequest).toMatchObject({ number: 1, source: "edith/idea", author: { username: "edith" } });
+    expect((await body(await pullsRoute.POST(req("POST", `/api/projects/${id}/pulls`, { token: VIEWER, json: { title: "x", source: "edith/idea", target: "main" } }), ctx({ id })))).status).toBe(403);
+    expect((await body(await pullsRoute.POST(req("POST", `/api/projects/${id}/pulls`, { token: EDITOR, json: { title: "x", source: "main", target: "main" } }), ctx({ id })))).status).toBe(400);
+
+    const list = await body(await pullsRoute.GET(req("GET", `/api/projects/${id}/pulls?status=all`, { token: VIEWER }), ctx({ id })));
+    expect(listPullRequestsResponseSchema.parse(list.json.data).pullRequests.map((p) => p.number)).toEqual([1]);
+    expect((await body(await pullRoute.GET(req("GET", `/api/projects/${id}/pulls/abc`, { token: VIEWER }), ctx({ id, number: "abc" })))).status).toBe(404);
+    const renamed = await body(await pullRoute.PATCH(req("PATCH", `/api/projects/${id}/pulls/1`, { token: EDITOR, json: { title: "Better idea" } }), ctx({ id, number: "1" })));
+    expect(renamed.json.data.pullRequest.title).toBe("Better idea");
+
+    // No ENGINE_SECRET in tests, so the score part of the changes view is "unavailable".
+    const changes = await body(await pullChangesRoute.GET(req("GET", `/api/projects/${id}/pulls/1/changes`, { token: VIEWER }), ctx({ id, number: "1" })));
+    expect(pullChangesResponseSchema.parse(changes.json.data)).toMatchObject({ baseHash: c1, headHash: c2, files: { changed: ["etude.musicxml"] }, score: { basis: "unavailable" } });
+
+    expect((await body(await pullMergeRoute.POST(req("POST", `/api/projects/${id}/pulls/1/merge`, { token: VIEWER }), ctx({ id, number: "1" })))).status).toBe(403);
+    const merged = await body(await pullMergeRoute.POST(req("POST", `/api/projects/${id}/pulls/1/merge`, { token: EDITOR }), ctx({ id, number: "1" })));
+    expect(merged.status).toBe(200);
+    expect(mergeResponseSchema.parse(merged.json.data)).toMatchObject({ fastForward: true, commit: { hash: c2 }, pullRequest: { status: "merged", mergeCommitHash: c2 } });
+    expect(pullMergeRoute.maxDuration).toBe(60);
   });
 });
