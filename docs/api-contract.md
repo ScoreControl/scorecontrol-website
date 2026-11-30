@@ -304,7 +304,7 @@ After writing the file into the score, the plugin updates its embedded metadata 
             "model": "<provider/model>", "basis": "simple_diff" } }
 ```
 
-- The server compares the new primary file with the parent commit's and sends a **compact diff** to the model, never both full files. When the score engine (musicdiff, `api/engine/diff`) answers within about 2.5 seconds, it decides what changed (`basis: "structural_diff"`); otherwise a simple measure-level MusicXML diff does (`"simple_diff"`). First commits get a suggestion from the file's title and parts (`"initial_commit"`).
+- The server compares the new primary file with the parent commit's and sends a **compact diff** to the model, never both full files. When the score engine (musicdiff, `api/engine/diff`) answers within about 2.5 seconds (after the new primary is stored, so the engine can read it), it decides what changed (`basis: "structural_diff"`); otherwise a simple measure-level MusicXML diff does (`"simple_diff"`). First commits get a suggestion from the file's title and parts (`"initial_commit"`).
 - **Advisory only:** errors, timeouts (about 10 seconds), and `429` must never block committing. The plugin falls back to an empty message box, and the user can always edit the suggestion.
 - To keep `summary`, send it as `aiSummary` in the commit metadata.
 - Per-user rate limit and a daily cost cap. The provider sits behind one `suggestCommitMessage(diff)` function so it can be swapped.
@@ -359,10 +359,12 @@ POST /api/projects/:id/pulls
    - If only one side changed the score, its score files are taken.
    - If both changed the score and **every version has a `.mscz`** (`role: "native"`), the score engine merges them bar by bar. The merged `.mscz` becomes the merge commit's primary file, and the stale MusicXML is dropped (there is no MuseScore program on the server to export a new one). The plugin should open the `.mscz` and include a fresh MusicXML in the next commit.
    - If both changed the score **without** `.mscz` files, the engine can only compare each side with the base: bars both sides changed are conflicts; if none overlap, the answer is `409 NEEDS_MANUAL_MERGE`, because there is no file to merge them into.
-   - With the engine off: `409 NEEDS_MANUAL_MERGE`. With the engine down or slow: `503 SERVICE_UNAVAILABLE` (try again).
+   - With the engine off: `409 NEEDS_MANUAL_MERGE`. With the engine or Storage down or slow: `503 SERVICE_UNAVAILABLE` (try again). If the engine rejects the request or answers unexpectedly: `500 INTERNAL_ERROR`. Both carry the engine's message in `details.engine`.
+   - If other files also conflict while the score can't be merged automatically, the answer is `409 MERGE_CONFLICTS` with the file conflicts plus one `key: "score"` entry explaining why the score needs a manual merge.
+   - Branches with no shared history, or a merge that would leave no score file, also answer `409 NEEDS_MANUAL_MERGE`.
 4. If either branch moves while the merge is computed: `409 STALE_PARENT` (try again).
 
-**Conflicts.** `409 MERGE_CONFLICTS` has `details.conflicts`, and the same list is stored on the pull request (`conflicts`) until the next merge attempt or a successful merge:
+**Conflicts.** `409 MERGE_CONFLICTS` has `details.conflicts` (up to 100), and the same list is stored on the pull request (`conflicts`). It is replaced by the next attempt that finds conflicts (notes already written for the same two branch heads are kept) and cleared by a successful merge; an attempt that fails another way leaves it in place:
 
 ```
 { "key": "notation:4:33", "layer": "notation", "location": "staff 4, measure 33", "staff": "4", "measure": 33,
@@ -370,7 +372,7 @@ POST /api/projects/:id/pulls
   "ours": "1 chord(s), 1 rest(s)", "theirs": "1 chord(s), 0 rest(s)", "note": null }
 ```
 
-`layer` is `notation`, `audio`, `metadata`, `part`, `style`, `automation`, `spanner`, or `file`. `note` starts as `null`; a background job asks Claude Haiku 5.5 to explain each conflict in plain language (within the daily LLM cap of the person who tried the merge) and fills it in, usually within seconds. Poll `GET .../pulls/:number` to show it. Without an API key or over the cap, notes stay `null`.
+`layer` is `notation`, `audio`, `metadata`, `part`, `style`, `automation`, `spanner`, or `file`. Keys are unique within the list: several conflicts in one bar get `#2`, `#3` suffixes. `note` starts as `null`; a background job asks Claude Haiku 5.5 to explain each conflict in plain language, 20 per call (within the daily LLM cap of the person who tried the merge), and fills it in, usually within seconds. Poll `GET .../pulls/:number` to show it. Without an API key or over the cap, notes stay `null`.
 
 To resolve conflicts, merge the target into the source branch by hand in MuseScore, commit to the source branch, and merge again.
 
@@ -392,7 +394,7 @@ To resolve conflicts, merge the target into the source branch by hand in MuseSco
 | 409 | `IDEMPOTENCY_CONFLICT` | Key reused with a different request | Use a new key per commit |
 | 409 | `PR_EXISTS` | An open pull request already proposes this source into this target (`details.number`) | Open that one |
 | 409 | `MERGE_CONFLICTS` | Both branches changed the same bars or files (`details.conflicts`) | Resolve in MuseScore, commit to the source, merge again |
-| 409 | `NEEDS_MANUAL_MERGE` | Both branches changed the score and it can't be merged automatically | Merge by hand in MuseScore |
+| 409 | `NEEDS_MANUAL_MERGE` | Both branches changed the score and it can't be merged automatically (engine off, no `.mscz`, unreadable files), the branches share no history, or the merge would leave no score | Merge by hand in MuseScore |
 | 413 | `FILE_TOO_LARGE` | A file is over 25 MB | Show the limit |
 | 413 | `TOO_MANY_FILES` | Over 100 files in the snapshot, or over 100 distinct paths across the project's active branches (`details.limit`, `details.count`) | Show the limit; archiving an old branch frees its paths |
 | 413 | `REQUEST_TOO_LARGE` | Whole request too large | Show the limit |

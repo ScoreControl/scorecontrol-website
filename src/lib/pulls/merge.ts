@@ -11,7 +11,7 @@ import { summarySelect, toCommitSummary } from "@/lib/projects/service";
 import { enqueueJob } from "@/lib/jobs/runner";
 import { diffSnapshots, engineDeps, type EngineDeps } from "@/lib/engine/scores";
 import type { EngineChange, EngineConflict } from "@/lib/engine/schema";
-import { loadPull, pullSelect, toPullRequest, type PullRow, type StoredConflicts } from "./service";
+import { loadPull, pullSelect, storedConflicts, toPullRequest, type PullRow, type StoredConflicts } from "./service";
 import { branchHead, mergeBase, nativeOf, planMerge, primaryOf, toSnapshot, treeOf, type BranchHead, type Head, type TreeFile } from "./trees";
 
 /**
@@ -39,13 +39,27 @@ const ENGINE_DIFF_TIMEOUT_MS = 20_000;
 const MAX_CONFLICTS = 100;
 
 
+/** "unavailable" is worth retrying (503); anything else is a 500. The engine's own message rides along in details. */
 function engineFailure(reason: string, message?: string): never {
-  if (reason === "unavailable") throw apiError("SERVICE_UNAVAILABLE", "The score engine is unavailable. Try the merge again shortly.");
-  throw apiError("INTERNAL_ERROR", `The score engine couldn't merge these versions${message ? `: ${message}` : "."}`);
+  const details = message ? { engine: message } : undefined;
+  if (reason === "unavailable") {
+    throw apiError("SERVICE_UNAVAILABLE", `The score engine is unavailable${message ? ` (${message})` : ""}. Try the merge again shortly.`, details);
+  }
+  throw apiError("INTERNAL_ERROR", `The score engine couldn't merge these versions${message ? `: ${message}` : "."}`, details);
 }
 
 const conflictKey = (layer: string, staff: string | null, measure: number | null, location: string) =>
   `${layer}:${staff ?? ""}:${measure ?? location}`;
+
+/** Several conflicts can share a bar (different beats or voices); later ones get "#2", "#3", ... */
+export function withUniqueKeys(conflicts: PullConflict[]): PullConflict[] {
+  const seen = new Map<string, number>();
+  return conflicts.map((c) => {
+    const n = (seen.get(c.key) ?? 0) + 1;
+    seen.set(c.key, n);
+    return n === 1 ? c : { ...c, key: `${c.key}#${n}` };
+  });
+}
 
 function fromEngineConflict(c: EngineConflict): PullConflict {
   return {
@@ -60,7 +74,7 @@ export function overlappingChanges(ours: EngineChange[], theirs: EngineChange[])
   const group = (changes: EngineChange[]) => {
     const map = new Map<string, EngineChange[]>();
     for (const c of changes) {
-      if (!c.staff || c.measure === null || c.measure === "0") continue;
+      if (c.staff === null || c.staff === 0 || c.measure === null || c.measure === "0") continue; // score-level changes
       const key = `${c.staff}:${c.measure}`;
       map.set(key, [...(map.get(key) ?? []), c]);
     }
@@ -97,14 +111,18 @@ async function mergeScore(projectId: string, base: TreeFile[], ours: TreeFile[],
     let links: string[];
     try {
       links = await Promise.all([engine.link(nb.storagePath), engine.link(no.storagePath), engine.link(nt.storagePath), deps.uploadLink(temp)]);
-    } catch {
-      engineFailure("unavailable");
+    } catch (error) {
+      engineFailure("unavailable", `Couldn't create Storage links: ${(error as Error).message}`);
     }
     const [baseUrl, oursUrl, theirsUrl, uploadUrl] = links;
     const result = await engine.engine.merge({ baseUrl, oursUrl, theirsUrl, uploadUrl }, { timeoutMs: ENGINE_MERGE_TIMEOUT_MS });
     if (!result.ok) engineFailure(result.reason, result.message);
     const merged = result.value.merged;
-    if (!result.value.success || !merged) return { files: [], conflicts: result.value.conflicts.map(fromEngineConflict) };
+    if (!result.value.success || !merged) {
+      // A failed merge must say why; without conflicts there is nothing to show the user.
+      if (!result.value.conflicts.length) engineFailure("invalid", "it reported a failed merge without any conflicts");
+      return { files: [], conflicts: result.value.conflicts.map(fromEngineConflict) };
+    }
     const storagePath = blobPath(projectId, merged.sha256);
     await deps.move(temp, storagePath);
     // The merged .mscz is the commit's score; the MusicXML from either side would be stale.
@@ -125,11 +143,24 @@ async function mergeScore(projectId: string, base: TreeFile[], ours: TreeFile[],
   throw apiError("NEEDS_MANUAL_MERGE", "Both branches changed the score in different bars. Merging them automatically needs the MuseScore file (.mscz) in every version; merge by hand in MuseScore, or have the plugin include the .mscz with each commit.");
 }
 
-/** Saves the conflicts on the pull request and queues Claude's notes for them. */
-async function recordConflicts(db: Db, pull: PullRow, userId: string, stored: StoredConflicts) {
-  await db.$transaction(async (tx) => {
-    await tx.pullRequest.update({ where: { id: pull.id }, data: { aiConflictNotes: stored as unknown as Prisma.InputJsonValue } });
-    await enqueueJob(tx, "CONFLICT_NOTES", `${pull.id}:${stored.sourceHead}:${stored.targetHead}`, { pullRequestId: pull.id, userId });
+/**
+ * Saves the conflicts on the pull request, keeping notes already written for the same two heads (a retry
+ * finds the same conflicts), and queues Claude's notes when any are missing. Returns what was stored.
+ */
+async function recordConflicts(db: Db, pull: PullRow, userId: string, stored: StoredConflicts): Promise<PullConflict[]> {
+  return db.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM pull_requests WHERE id = ${pull.id}::uuid FOR UPDATE`;
+    const row = await tx.pullRequest.findUnique({ where: { id: pull.id }, select: { aiConflictNotes: true } });
+    const current = storedConflicts(row?.aiConflictNotes);
+    const sameHeads = current?.sourceHead === stored.sourceHead && current.targetHead === stored.targetHead;
+    const notes = new Map(sameHeads ? current.conflicts.flatMap((c) => (c.note ? [[c.key, c.note] as const] : [])) : []);
+    const conflicts = stored.conflicts.map((c) => ({ ...c, note: notes.get(c.key) ?? null }));
+    await tx.pullRequest.update({ where: { id: pull.id }, data: { aiConflictNotes: { ...stored, conflicts } as unknown as Prisma.InputJsonValue } });
+    // One job per attempt that still needs notes; the job only fills empty notes for the current heads.
+    if (conflicts.some((c) => c.note === null)) {
+      await enqueueJob(tx, "CONFLICT_NOTES", `${pull.id}:${randomUUID()}`, { pullRequestId: pull.id, userId });
+    }
+    return conflicts;
   });
 }
 
@@ -193,10 +224,22 @@ export async function mergePullRequest(userId: string, projectId: string, number
 
   const [baseTree, oursTree, theirsTree] = await Promise.all([treeOf(db, base), treeOf(db, ours.id), treeOf(db, theirs.id)]);
   const plan = planMerge(baseTree, oursTree, theirsTree);
-  const score = plan.scoreConflict ? await mergeScore(projectId, baseTree, oursTree, theirsTree, resolved) : { files: [], conflicts: [] };
-  const conflicts = [...plan.conflicts, ...score.conflicts].slice(0, MAX_CONFLICTS);
-  if (conflicts.length) {
-    await recordConflicts(db, pull, userId, { sourceHead: theirs.hash, targetHead: ours.hash, conflicts });
+  let score: ScoreResult = { files: [], conflicts: [] };
+  if (plan.scoreConflict) {
+    try {
+      score = await mergeScore(projectId, baseTree, oursTree, theirsTree, resolved);
+    } catch (error) {
+      // File conflicts are still worth showing and explaining when the score can't be merged automatically.
+      if (!plan.conflicts.length || (error as { code?: string }).code !== "NEEDS_MANUAL_MERGE") throw error;
+      score.conflicts = [{
+        key: "score", layer: "notation", location: "score", staff: null, measure: null,
+        description: (error as Error).message, base: null, ours: "changed", theirs: "changed", note: null,
+      }];
+    }
+  }
+  const found = withUniqueKeys([...plan.conflicts, ...score.conflicts]).slice(0, MAX_CONFLICTS);
+  if (found.length) {
+    const conflicts = await recordConflicts(db, pull, userId, { sourceHead: theirs.hash, targetHead: ours.hash, conflicts: found });
     throw apiError("MERGE_CONFLICTS", `${conflicts.length} conflict${conflicts.length === 1 ? "" : "s"} between ${source.name} and ${target.name}.`, { conflicts });
   }
 

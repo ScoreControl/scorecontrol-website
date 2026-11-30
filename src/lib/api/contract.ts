@@ -331,7 +331,10 @@ export const pullRequestSchema = z.object({
   updatedAt: z.iso.datetime(),
   mergedAt: z.iso.datetime().nullable(),
   closedAt: z.iso.datetime().nullable(),
-  /** The conflicts from the last merge attempt, or null if it had none (or none was tried). */
+  /**
+   * The conflicts from the latest merge attempt that found any, with Claude's notes as they arrive. Replaced
+   * by the next attempt with conflicts, cleared by a successful merge, and null while none were found.
+   */
   conflicts: z.array(pullConflictSchema).nullable(),
 });
 export const pullRequestResponseSchema = z.object({ pullRequest: pullRequestSchema });

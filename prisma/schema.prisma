@@ -416,6 +416,8 @@ model PullRequest {
   mergeCommit  Commit? @relation(fields: [mergeCommitId], references: [id], onDelete: SetNull)
   mergedBy     User?   @relation("PullRequestMergedBy", fields: [mergedById], references: [id], onDelete: SetNull)
 
+  /// One open pull request per source and target: the partial unique index pull_requests_open_pair_key
+  /// (WHERE status = 'OPEN') is added in the migration SQL.
   @@unique([projectId, number])
   @@index([projectId, status])
   @@index([sourceBranchId])

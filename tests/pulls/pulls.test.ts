@@ -22,7 +22,7 @@ import { createProject, setBranchArchived } from "@/lib/projects/service";
 import { createCommit } from "@/lib/projects/commit";
 import { commitMetadataSchema, createPullRequestSchema, mergeResponseSchema, pullChangesResponseSchema, pullRequestResponseSchema } from "@/lib/api/contract";
 import { createPullRequest, getPullRequest, listPullRequests, updatePullRequest } from "@/lib/pulls/service";
-import { mergePullRequest, overlappingChanges } from "@/lib/pulls/merge";
+import { mergePullRequest, overlappingChanges, withUniqueKeys } from "@/lib/pulls/merge";
 import { pullChanges } from "@/lib/pulls/changes";
 import { planMerge, type TreeFile } from "@/lib/pulls/trees";
 import { explainConflicts } from "@/lib/jobs/conflict-notes";
@@ -109,6 +109,11 @@ describe("planning a merge", () => {
     expect(plan.conflicts.map((c) => c.key)).toEqual(["file:c"]);
     expect(plan.scoreConflict).toBe(false);
     expect(planMerge(base, [file("s.xml", "s2", "PRIMARY")], theirs).scoreConflict).toBe(true);
+  });
+
+  it("makes conflict keys unique when several share a bar", () => {
+    const c = overlappingChanges([note("3", "E4")], [note("3", "F4")])[0];
+    expect(withUniqueKeys([c, c, { ...c, key: "file:x" }, c]).map((x) => x.key)).toEqual(["notation:1:3", "notation:1:3#2", "file:x", "notation:1:3#3"]);
   });
 
   it("finds bars both sides changed", () => {
@@ -285,5 +290,114 @@ describe("pull requests", () => {
       score: { basis: "structural_diff", changes: [{ measure: "2", staff: 1, partName: "Piano", after: "B" }] },
     });
     expect((await pullChanges(viewer, id, 1, { db, engine: fakeEngine().deps })).score.basis).toBe("unavailable");
+  });
+
+  const engineConflict = (measure: number) => ({ layer: "notation", location: `staff 1, measure ${measure}`, description: `Conflicting edits in staff 1, measure ${measure}`,
+    base_summary: "a", ours_summary: "b", theirs_summary: "c", staff_id: "1", measure_number: measure, resolution: "unresolved" });
+  const conflicted = (conflicts: ReturnType<typeof engineConflict>[]) =>
+    fakeEngine({ merge: () => ({ ok: true, value: { engine: "test", success: false, stats: {}, conflicts, merged: null } }) });
+  const notesJobs = (id: string) => pg.query("select j.id from jobs j join pull_requests p on j.payload->>'pullRequestId' = p.id::text where p.project_id = $1 and j.kind = 'CONFLICT_NOTES'", [id]).then((r) => r.rows.length);
+  async function divergedWithNatives() {
+    const id = await project();
+    const c1 = await commit(id, "main", null, score(["a"], "base"));
+    await commit(id, "main", c1.hash, score(["A"], "theirs"), "feature");
+    const m1 = await commit(id, "main", c1.hash, score(["B"], "ours"));
+    await open(id, "feature");
+    return { id, c1, m1 };
+  }
+
+  it("keep Claude's notes when the same conflicts come back, and queue notes only when some are missing", async () => {
+    const { id } = await divergedWithNatives();
+    const engine = conflicted([engineConflict(1), engineConflict(1)]);
+    const first = await errorOf(mergePullRequest(owner, id, 1, { db, engine: engine.deps, uploadLink: async (p) => p }));
+    expect((first!.details as { conflicts: { key: string }[] }).conflicts.map((c) => c.key)).toEqual(["notation:1:1", "notation:1:1#2"]);
+    expect(await notesJobs(id)).toBe(1);
+    const { rows: [job] } = await pg.query<{ payload: unknown }>("select payload from jobs where kind = 'CONFLICT_NOTES' order by created_at desc limit 1");
+    const generate = vi.fn(async () => ({ ok: true, output: { notes: [{ key: "notation:1:1", note: "One." }, { key: "notation:1:1#2", note: "Two." }] } })) as unknown as Generate;
+    await explainConflicts(job.payload, { db, attempt: 1, lastAttempt: false }, generate);
+
+    // Trying again with the same heads keeps both notes and queues nothing new.
+    const again = await errorOf(mergePullRequest(owner, id, 1, { db, engine: engine.deps, uploadLink: async (p) => p }));
+    expect((again!.details as { conflicts: { note: string | null }[] }).conflicts.map((c) => c.note)).toEqual(["One.", "Two."]);
+    expect((await getPullRequest(owner, id, 1, db)).pullRequest.conflicts?.map((c) => c.note)).toEqual(["One.", "Two."]);
+    expect(await notesJobs(id)).toBe(1);
+  });
+
+  it("report file conflicts together with score conflicts, and even when the score can't be merged", async () => {
+    const id = await project();
+    const txt = (s: string): FileSpec => ({ path: "notes.txt", bytes: text(s), role: "attachment", format: "OTHER" });
+    const c1 = await commit(id, "main", null, [...score(["a"], "base"), txt("v1")]);
+    await commit(id, "main", c1.hash, [...score(["A"], "theirs"), txt("theirs")], "feature");
+    await commit(id, "main", c1.hash, [...score(["B"], "ours"), txt("ours")]);
+    await open(id, "feature");
+    const keys = (e: Awaited<ReturnType<typeof errorOf>>) => (e!.details as { conflicts: { key: string }[] }).conflicts.map((c) => c.key);
+    const both = await errorOf(mergePullRequest(owner, id, 1, { db, engine: conflicted([engineConflict(1)]).deps, uploadLink: async (p) => p }));
+    expect(both).toMatchObject({ code: "MERGE_CONFLICTS" });
+    expect(keys(both)).toEqual(["file:notes.txt", "notation:1:1"]);
+    const off = await errorOf(mergePullRequest(owner, id, 1, { db, engine: fakeEngine({ enabled: false }).deps }));
+    expect(off).toMatchObject({ code: "MERGE_CONFLICTS" });
+    expect(keys(off)).toEqual(["file:notes.txt", "score"]);
+    // Engine trouble is still an error, not a partial list.
+    expect(await failure(mergePullRequest(owner, id, 1, { db, engine: fakeEngine().deps, uploadLink: async (p) => p }))).toBe("503 SERVICE_UNAVAILABLE");
+  });
+
+  it("treat a failed engine merge without conflicts as an engine error, with its message", async () => {
+    const { id } = await divergedWithNatives();
+    const silent = fakeEngine({ merge: () => ({ ok: true, value: { engine: "test", success: false, stats: {}, conflicts: [], merged: null } }) });
+    expect(await errorOf(mergePullRequest(owner, id, 1, { db, engine: silent.deps, uploadLink: async (p) => p })))
+      .toMatchObject({ status: 500, code: "INTERNAL_ERROR", details: { engine: "it reported a failed merge without any conflicts" } });
+    const rejected = fakeEngine({ merge: () => ({ ok: false, reason: "invalid", message: "Storage refused the download of base.mscz: HTTP 400" }) });
+    expect(await errorOf(mergePullRequest(owner, id, 1, { db, engine: rejected.deps, uploadLink: async (p) => p })))
+      .toMatchObject({ status: 500, details: { engine: "Storage refused the download of base.mscz: HTTP 400" } });
+  });
+
+  it("refuse to merge when the source branch moved while the engine worked", async () => {
+    const { id } = await divergedWithNatives();
+    const sourceHead = await headHash(id, "feature");
+    const engine = fakeEngine({ merge: () => ({ ok: true, value: { engine: "test", success: true, stats: {}, conflicts: [], merged: { sha256: "d".repeat(64), size: 5 } } }) });
+    const move = vi.fn(async () => { await commit(id, "feature", sourceHead!, score(["Z"], "later")); });
+    expect(await errorOf(mergePullRequest(owner, id, 1, { db, engine: engine.deps, move, uploadLink: async (p) => p })))
+      .toMatchObject({ code: "STALE_PARENT", details: { branch: "feature", yourParent: sourceHead } });
+  });
+
+  it("explain more than 20 conflicts in batches, and skip notes for a replaced conflict set", async () => {
+    const { id } = await divergedWithNatives();
+    const many = Array.from({ length: 25 }, (_, i) => engineConflict(i + 1));
+    await errorOf(mergePullRequest(owner, id, 1, { db, engine: conflicted(many).deps, uploadLink: async (p) => p }));
+    const { rows: [job] } = await pg.query<{ payload: unknown }>("select payload from jobs where kind = 'CONFLICT_NOTES' order by created_at desc limit 1");
+    const answer = vi.fn(async (request: { prompt: string }) => ({ ok: true, output: { notes: [...request.prompt.matchAll(/key: (\S+)/g)].map((m) => ({ key: m[1], note: `Note for ${m[1]}` })) } }));
+    expect(await explainConflicts(job.payload, { db, attempt: 1, lastAttempt: false }, answer as unknown as Generate)).toBeUndefined();
+    expect(answer).toHaveBeenCalledTimes(2);
+    expect((await getPullRequest(owner, id, 1, db)).pullRequest.conflicts?.every((c) => c.note?.startsWith("Note for"))).toBe(true);
+
+    // A newer attempt with different heads replaces the set while Claude is writing: nothing is saved.
+    await pg.query("update pull_requests set ai_conflict_notes = jsonb_set(jsonb_set(ai_conflict_notes, '{conflicts,0,note}', 'null'), '{targetHead}', '\"old\"') where project_id = $1", [id]);
+    const replacing = vi.fn(async () => {
+      await pg.query("update pull_requests set ai_conflict_notes = jsonb_set(ai_conflict_notes, '{targetHead}', '\"newer\"') where project_id = $1", [id]);
+      return { ok: true, output: { notes: [{ key: "notation:1:1", note: "Stale." }] } };
+    }) as unknown as Generate;
+    expect(await explainConflicts(job.payload, { db, attempt: 1, lastAttempt: false }, replacing)).toBe("Skipped: a newer merge attempt replaced these conflicts.");
+    expect((await getPullRequest(owner, id, 1, db)).pullRequest.conflicts?.[0].note).toBeNull();
+  });
+
+  it("never close a pull request that merged in the meantime, and allow one open request per pair in the database", async () => {
+    const id = await project();
+    const c1 = await commit(id, "main", null, score(["a"]));
+    await commit(id, "main", c1.hash, score(["b"]), "feature");
+    await open(id, "feature");
+    // A merge lands between the service reading the row (still open) and writing "closed".
+    await pg.query("update pull_requests set status = 'MERGED' where project_id = $1", [id]);
+    const real = db.pullRequest.findUnique.bind(db.pullRequest);
+    const read = vi.spyOn(db.pullRequest, "findUnique").mockImplementationOnce((async (args: Parameters<typeof real>[0]) =>
+      ({ ...(await real(args)), status: "OPEN" })) as never);
+    const error = await errorOf(updatePullRequest(owner, id, 1, { status: "closed" }, db));
+    read.mockRestore();
+    expect(error).toMatchObject({ code: "VALIDATION_FAILED", message: expect.stringContaining("changed while you were editing") });
+    expect((await pg.query<{ status: string }>("select status from pull_requests where project_id = $1", [id])).rows[0].status).toBe("MERGED");
+
+    await pg.query("update pull_requests set status = 'OPEN' where project_id = $1", [id]);
+    const { rows: [pr] } = await pg.query<{ source_branch_id: string; target_branch_id: string }>("select source_branch_id, target_branch_id from pull_requests where project_id = $1", [id]);
+    await expect(pg.query("insert into pull_requests (project_id, number, title, source_branch_id, target_branch_id, status) values ($1, 99, 'dup', $2, $3, 'OPEN')",
+      [id, pr.source_branch_id, pr.target_branch_id])).rejects.toThrow(/pull_requests_open_pair_key/);
   });
 });

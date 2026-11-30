@@ -15,7 +15,7 @@
 | `LLM_DAILY_USER_CAP_USD` | No | LLM spend per user per UTC day, in dollars. Default `0.05`. A malformed value means 0 (LLM off). |
 | `LLM_DAILY_GLOBAL_CAP_USD` | No | LLM spend for the whole deployment per UTC day. Default `0.50`. A malformed value means 0 (LLM off). |
 | `CRON_SECRET` | Production | Server-only secret, 32+ random characters. Authorizes the background job sweep (`/api/internal/jobs`); without it the route answers 404. |
-| `ENGINE_SECRET` | Production | Server-only secret, 32+ random characters, shared by the website and the engine functions (`api/engine/*.py`, same Vercel project). Without it the website skips the engine (regex comparison, approximate merge checks) and the functions answer 404. |
+| `ENGINE_SECRET` | Production | Server-only secret, 32+ random characters, shared by the website and the engine functions (`api/engine/*.py`, same Vercel project). Without it the website skips the engine: suggestions and summaries use the regex comparison, the pull request changes view reports the score as `unavailable`, and merging a pull request where both branches changed the score answers `NEEDS_MANUAL_MERGE`. The functions answer 404. |
 | `ENGINE_URL` | No | Where the engine functions live. Default: on a Vercel preview, that preview (`VERCEL_URL`); in production and locally, `APP_ORIGIN`. Set it only to point at another deployment. |
 | `VERCEL_AUTOMATION_BYPASS_SECRET` | Previews | Set by Vercel when "Protection Bypass for Automation" is on. Lets the website call its own engine functions on a protected preview. |
 

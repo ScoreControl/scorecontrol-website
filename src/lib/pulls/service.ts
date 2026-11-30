@@ -59,6 +59,12 @@ export async function loadPull(db: Db | Tx, projectId: string, number: number): 
   return row;
 }
 
+/** The open pull request for a branch pair, as the PR_EXISTS error. */
+async function openPairError(db: Db | Tx, projectId: string, sourceBranchId: string, targetBranchId: string) {
+  const open = await db.pullRequest.findFirst({ where: { projectId, sourceBranchId, targetBranchId, status: "OPEN" }, select: { number: true } });
+  return open ? apiError("PR_EXISTS", `Pull request #${open.number} is already open for these branches.`, { number: open.number }) : null;
+}
+
 async function branchId(db: Db | Tx, projectId: string, name: string, role: "source" | "target") {
   const branch = await db.branch.findUnique({ where: { projectId_name: { projectId, name } }, select: { id: true, archivedAt: true } });
   if (!branch) throw notFound(`Branch ${name}`);
@@ -74,10 +80,8 @@ export async function createPullRequest(userId: string, projectId: string, input
   for (let attempt = 0; attempt < 3; attempt++) {
     try {
       const row = await db.$transaction(async (tx) => {
-        const open = await tx.pullRequest.findFirst({
-          where: { projectId, sourceBranchId, targetBranchId, status: "OPEN" }, select: { number: true },
-        });
-        if (open) throw apiError("PR_EXISTS", `Pull request #${open.number} already proposes ${input.source} into ${input.target}.`, { number: open.number });
+        const exists = await openPairError(tx, projectId, sourceBranchId, targetBranchId);
+        if (exists) throw exists;
         const { _max } = await tx.pullRequest.aggregate({ where: { projectId }, _max: { number: true } });
         return tx.pullRequest.create({
           data: {
@@ -89,8 +93,11 @@ export async function createPullRequest(userId: string, projectId: string, input
       });
       return { pullRequest: toPullRequest(row) };
     } catch (error) {
-      // Two pull requests opened at once took the same number; try the next one.
-      if (!isUniqueViolation(error) || attempt === 2) throw error;
+      if (!isUniqueViolation(error)) throw error;
+      // Either another request opened the same pair first (the open-pair index), or took the same number.
+      const exists = await openPairError(db, projectId, sourceBranchId, targetBranchId);
+      if (exists) throw exists;
+      if (attempt === 2) throw error;
     }
   }
   throw apiError("INTERNAL_ERROR", "Couldn't number the pull request.");
@@ -112,7 +119,10 @@ export async function getPullRequest(userId: string, projectId: string, number: 
   return { pullRequest: toPullRequest(await loadPull(db, projectId, number)) };
 }
 
-/** Editor and up. A merged pull request can't be edited, closed, or reopened. */
+/**
+ * Editor and up. A merged pull request can't be edited, closed, or reopened. The write only applies if
+ * the status is still what was read, so a close can't overwrite a merge that landed in between.
+ */
 export async function updatePullRequest(userId: string, projectId: string, number: number, input: z.output<typeof updatePullRequestSchema>, db: Db = getDb()): Promise<{ pullRequest: PullRequest }> {
   await requireProjectRole(userId, projectId, "editor", db);
   const row = await loadPull(db, projectId, number);
@@ -123,12 +133,18 @@ export async function updatePullRequest(userId: string, projectId: string, numbe
   if (input.status === "closed" && row.status === "OPEN") Object.assign(data, { status: "CLOSED", closedAt: new Date() });
   if (input.status === "open" && row.status === "CLOSED") {
     if (!row.sourceBranchId || !row.targetBranchId) throw apiError("VALIDATION_FAILED", "A branch of this pull request was deleted.");
-    const open = await db.pullRequest.findFirst({
-      where: { projectId, sourceBranchId: row.sourceBranchId, targetBranchId: row.targetBranchId, status: "OPEN" }, select: { number: true },
-    });
-    if (open) throw apiError("PR_EXISTS", `Pull request #${open.number} is already open for these branches.`, { number: open.number });
+    const exists = await openPairError(db, projectId, row.sourceBranchId, row.targetBranchId);
+    if (exists) throw exists;
     Object.assign(data, { status: "OPEN", closedAt: null });
   }
-  const updated = await db.pullRequest.update({ where: { id: row.id }, data, select: pullSelect });
-  return { pullRequest: toPullRequest(updated) };
+  let count: number;
+  try {
+    ({ count } = await db.pullRequest.updateMany({ where: { id: row.id, status: row.status }, data }));
+  } catch (error) {
+    // A reopen raced another request opening the same pair.
+    if (isUniqueViolation(error) && row.sourceBranchId && row.targetBranchId) throw (await openPairError(db, projectId, row.sourceBranchId, row.targetBranchId)) ?? error;
+    throw error;
+  }
+  if (!count) throw apiError("VALIDATION_FAILED", `Pull request #${number} changed while you were editing it. Reload and try again.`);
+  return { pullRequest: toPullRequest(await loadPull(db, projectId, number)) };
 }
