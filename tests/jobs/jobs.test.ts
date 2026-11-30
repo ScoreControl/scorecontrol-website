@@ -80,7 +80,10 @@ describe("COMMIT_SUMMARY jobs", () => {
     const generate = llm({ message: "Raise bar 2", summary: "Bar 2 now rises; bar 3 is new." });
     expect(await runJobs(db, handlersWith(generate))).toMatchObject({ retrying: 0, failed: 0 });
     expect(await summaryOf(c2.hash)).toBe("Bar 2 now rises; bar 3 is new.");
+    expect(await jobsFor(c1.hash)).toMatchObject([{ status: "DONE", attempts: 1, last_error: null }]);
     expect(await jobsFor(c2.hash)).toMatchObject([{ status: "DONE", attempts: 1, last_error: null }]);
+    const metadataJobs = await pg.query<{ status: string }>("select j.status from jobs j join commit_files f on f.blob_id::text = j.dedupe_key join commits c on c.id = f.commit_id where j.kind = 'SCORE_METADATA' and c.project_id = $1", [project.id]);
+    expect(metadataJobs.rows.map((r) => r.status)).toEqual(["DONE", "DONE"]);
     expect(generate).toHaveBeenCalledWith(expect.objectContaining({
       userId: author, prompt: expect.stringMatching(/Author's message: Update[\s\S]*Piano, bar 2/),
     }));
