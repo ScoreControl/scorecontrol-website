@@ -46,3 +46,8 @@ next-env.d.ts
 # browser test artifacts
 /playwright-report/
 /test-results/
+
+# python (engine functions in api/)
+__pycache__/
+.pytest_cache/
+.venv/
