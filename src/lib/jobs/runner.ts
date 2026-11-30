@@ -1,11 +1,13 @@
 import "server-only";
+import * as z from "zod";
 import type { JobKind, Prisma, PrismaClient } from "@/generated/prisma/client";
 
 /**
- * A small Postgres job queue. Requests enqueue rows (in their own transaction, so work is never lost
- * when the request succeeds); runJobs claims due rows with FOR UPDATE SKIP LOCKED, so any number of
- * runners can work at once without taking the same job. A failure is retried with exponential backoff
- * (1, 2, 4, 8 minutes) and marked FAILED after MAX_ATTEMPTS. A runner that dies mid-job leaves a
+ * A small Postgres job queue. Requests enqueue rows inside the request's own transaction, so the work
+ * is queued exactly when the request succeeds; runJobs claims due rows with FOR UPDATE SKIP LOCKED, so
+ * any number of runners can work at once without taking the same job. A failure is retried with
+ * exponential backoff (1, 2, 4, 8 minutes) and marked FAILED after MAX_ATTEMPTS; a payload that fails
+ * validation is marked FAILED at once, since a retry can't fix it. A runner that dies mid-job leaves a
  * RUNNING row whose claim lapses after CLAIM_MS; the next runner takes it over.
  */
 
@@ -15,14 +17,18 @@ const MAX_ERROR_LENGTH = 500;
 
 type Db = PrismaClient;
 export type JobContext = { db: Db; attempt: number; lastAttempt: boolean };
-export type JobHandler = (payload: unknown, context: JobContext) => Promise<void>;
+/** Resolves to an optional note for last_error on a finished job, such as why the rules were used. */
+export type JobHandler = (payload: unknown, context: JobContext) => Promise<string | void>;
 export type JobHandlers = Record<JobKind, JobHandler>;
 export type RunSummary = { done: number; retrying: number; failed: number };
+
+/** Each kind's payload. The handler parses it again with the matching zod schema. */
+export type JobPayloads = { COMMIT_SUMMARY: { commitId: string }; SCORE_METADATA: { blobId: string } };
 
 type Claimed = { id: string; kind: JobKind; payload: Prisma.JsonValue; attempts: number };
 
 /** Inserts a job unless the same (kind, dedupeKey) is already queued. Use inside the request's transaction. */
-export async function enqueueJob(db: Db | Prisma.TransactionClient, kind: JobKind, dedupeKey: string, payload: Prisma.InputJsonValue) {
+export async function enqueueJob<K extends JobKind>(db: Db | Prisma.TransactionClient, kind: K, dedupeKey: string, payload: JobPayloads[K]) {
   await db.job.createMany({ data: [{ kind, dedupeKey, payload }], skipDuplicates: true });
 }
 
@@ -40,6 +46,8 @@ async function claimOne(db: Db): Promise<Claimed | null> {
     RETURNING id, kind, payload, attempts`;
   return job ?? null;
 }
+
+const clip = (text: string) => text.slice(0, MAX_ERROR_LENGTH);
 
 /**
  * Runs due jobs one at a time until none are left, `limit` have run, or `budgetMs` has passed (checked
@@ -59,12 +67,13 @@ export async function runJobs(db: Db, handlers: JobHandlers, { limit = 10, budge
     const job = await claimOne(db);
     if (!job) break;
     try {
-      await handlers[job.kind](job.payload, { db, attempt: job.attempts, lastAttempt: job.attempts >= MAX_ATTEMPTS });
-      await db.job.update({ where: { id: job.id }, data: { status: "DONE", lockedUntil: null, lastError: null } });
+      const note = await handlers[job.kind](job.payload, { db, attempt: job.attempts, lastAttempt: job.attempts >= MAX_ATTEMPTS });
+      await db.job.update({ where: { id: job.id }, data: { status: "DONE", lockedUntil: null, lastError: note ? clip(note) : null } });
       summary.done++;
     } catch (error) {
-      const lastError = (error instanceof Error ? error.message : String(error)).slice(0, MAX_ERROR_LENGTH);
-      if (job.attempts >= MAX_ATTEMPTS) {
+      const lastError = clip(error instanceof z.ZodError ? `Invalid payload: ${error.message}`
+        : error instanceof Error ? error.message : String(error));
+      if (job.attempts >= MAX_ATTEMPTS || error instanceof z.ZodError) {
         await db.job.update({ where: { id: job.id }, data: { status: "FAILED", lockedUntil: null, lastError } });
         summary.failed++;
       } else {

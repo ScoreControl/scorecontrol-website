@@ -46,7 +46,8 @@ export async function suggestCommitMessage(userId: string, projectId: string, me
       if ((error as { code?: string }).code !== "NOT_FOUND") throw error;
     }
   }
-  const before = parentId ? await parentSnapshot(db, parentId, primary.sha256, download) : null;
+  // Advisory: an unreadable parent just means a plainer suggestion.
+  const before = parentId ? await parentSnapshot(db, parentId, primary.sha256, (path) => download(path).catch(() => undefined)) : null;
   const draft = before ? diffSuggestion(before, after) : initialSuggestion(primary, files.filter((f) => f !== primary));
 
   const written = await writeWithLlm({ before, after, draft }, { userId, ...LLM_TIMING }, generate);

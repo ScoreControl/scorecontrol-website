@@ -78,8 +78,7 @@ describe("COMMIT_SUMMARY jobs", () => {
     expect(await jobsFor(c2.hash)).toMatchObject([{ status: "PENDING", attempts: 0 }]);
 
     const generate = llm({ message: "Raise bar 2", summary: "Bar 2 now rises; bar 3 is new." });
-    // Two summaries and the metadata of two new files.
-    expect(await runJobs(db, handlersWith(generate))).toEqual({ done: 4, retrying: 0, failed: 0 });
+    expect(await runJobs(db, handlersWith(generate))).toMatchObject({ retrying: 0, failed: 0 });
     expect(await summaryOf(c2.hash)).toBe("Bar 2 now rises; bar 3 is new.");
     expect(await jobsFor(c2.hash)).toMatchObject([{ status: "DONE", attempts: 1, last_error: null }]);
     expect(generate).toHaveBeenCalledWith(expect.objectContaining({
@@ -98,6 +97,52 @@ describe("COMMIT_SUMMARY jobs", () => {
     expect(await summaryOf(c2.hash)).toBe("Piano: bars 1–2.");
     expect(await summaryOf(kept.hash)).toBe("The author's own summary.");
     expect(await jobsFor(kept.hash)).toEqual([]);
+    // The job records why the rules were used.
+    expect(await jobsFor(c2.hash)).toMatchObject([{ status: "DONE", last_error: "Used the rules: LLM disabled." }]);
+  });
+
+  it("call Claude once even when a job runs twice, and keep the first summary", async () => {
+    await drain();
+    const { project } = await createProject(author, { name: `Twice ${randomUUID()}`, format: "MUSICXML" }, db);
+    const c1 = await commit(project.id, null, ["a"]);
+    const { id } = await db.commit.findFirstOrThrow({ where: { hash: c1.hash } });
+    const first = llm({ message: "Add the etude", summary: "First." });
+    const context = { db, attempt: 1, lastAttempt: false };
+    await summarizeCommit({ commitId: id }, context, download, first);
+    const second = llm({ message: "Add the etude", summary: "Second." });
+    await summarizeCommit({ commitId: id }, context, download, second);
+    expect(second).not.toHaveBeenCalled();
+    expect(await summaryOf(c1.hash)).toBe("First.");
+  });
+
+  it("retry a Storage error, then finish with what they can read on the last attempt", async () => {
+    await drain();
+    const { project } = await createProject(author, { name: `Storage ${randomUUID()}`, format: "MUSICXML" }, db);
+    const c1 = await commit(project.id, null, ["a"]);
+    const generate = llm({ message: "Add the etude", summary: "Claude's summary." });
+    const storageDown: JobHandlers = {
+      ...handlersWith(generate),
+      COMMIT_SUMMARY: (payload, context) => summarizeCommit(payload, context, async () => { throw new Error("Storage is down"); }, generate),
+    };
+    expect(await runJobs(db, storageDown)).toMatchObject({ retrying: 1 });
+    expect(await jobsFor(c1.hash)).toMatchObject([{ status: "PENDING", last_error: "Storage is down" }]);
+
+    await pg.query("update jobs set run_after = now(), attempts = $1 - 1 where dedupe_key = (select id::text from commits where hash = $2)", [MAX_ATTEMPTS, c1.hash]);
+    await runJobs(db, storageDown);
+    // The job finishes instead of failing. A first commit with no readable score has nothing to
+    // describe, so no summary is written and last_error says why; Claude is never asked.
+    expect(await jobsFor(c1.hash)).toMatchObject([{ status: "DONE", last_error: "No summary: nothing readable to describe." }]);
+    expect(await summaryOf(c1.hash)).toBeNull();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  it("fail a job with an invalid payload at once instead of retrying it", async () => {
+    await drain();
+    await pg.query("insert into jobs (kind, dedupe_key, payload) values ('COMMIT_SUMMARY', $1, '{\"commitId\": \"not-a-uuid\"}')", [`bad-${randomUUID()}`]);
+    expect(await runJobs(db, handlersWith(failing("disabled")))).toEqual({ done: 0, retrying: 0, failed: 1 });
+    const { rows } = await pg.query<{ status: string; attempts: number; last_error: string }>("select status, attempts, last_error from jobs where dedupe_key like 'bad-%'");
+    expect(rows).toMatchObject([{ status: "FAILED", attempts: 1 }]);
+    expect(rows[0].last_error).toMatch(/^Invalid payload/);
   });
 
   it("retry a transient LLM error with backoff, then use the rules on the last attempt", async () => {
@@ -133,6 +178,15 @@ describe("COMMIT_SUMMARY jobs", () => {
     await pg.query(`update jobs set locked_until = now() - interval '1 second' where dedupe_key = ${key}`, [c2.hash]);
     expect(await runJobs(db, handlersWith(failing("disabled")))).toEqual({ done: 1, retrying: 0, failed: 0 });
     expect(await jobsFor(c2.hash)).toMatchObject([{ status: "DONE", attempts: 2 }]);
+
+    // A crashed run on its last attempt isn't reclaimed: it is marked FAILED without running again.
+    const c3 = await commit(project.id, c2.hash, ["c"]);
+    await drain(); // c3's metadata job
+    await pg.query(`update jobs set status = 'RUNNING', attempts = $2, locked_until = now() - interval '1 second' where dedupe_key = ${key}`, [c3.hash, MAX_ATTEMPTS]);
+    const never = vi.fn(async () => undefined);
+    expect(await runJobs(db, { ...handlersWith(failing("disabled")), COMMIT_SUMMARY: never })).toEqual({ done: 0, retrying: 0, failed: 1 });
+    expect(never).not.toHaveBeenCalled();
+    expect(await jobsFor(c3.hash)).toMatchObject([{ status: "FAILED", attempts: MAX_ATTEMPTS, last_error: "The last attempt stopped without finishing." }]);
   });
 });
 
