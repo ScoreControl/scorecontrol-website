@@ -418,7 +418,7 @@ describe("POST /api/projects/:id/commit-message-suggestions", () => {
     await member(project.id, editor, "EDITOR");
     await member(project.id, viewer, "VIEWER");
     const v1 = xml(["a", "b", "c"]);
-    const first = await suggestCommitMessage(editor, project.id, suggestionMetadataSchema.parse({ branch: "main", parentHash: null, files }), new Map([["f0", { bytes: v1, contentType: "" }]]), db);
+    const first = await suggestCommitMessage(editor, project.id, suggestionMetadataSchema.parse({ branch: "main", parentHash: null, files }), new Map([["f0", { bytes: v1, contentType: "" }]]), { db });
     expect(suggestionResponseSchema.parse(first)).toEqual(first);
     expect(first).toMatchObject({ suggestion: "Add Sonata (Violin)", basis: "initial_commit", model: "scorecontrol/rules-v1" });
 
@@ -426,12 +426,12 @@ describe("POST /api/projects/:id/commit-message-suggestions", () => {
       new Map([["f0", { bytes: v1, contentType: "" }]]), null, db, vi.fn(async () => {}));
     const download = vi.fn(async () => v1);
     const next = await suggestCommitMessage(editor, project.id, suggestionMetadataSchema.parse({ branch: "main", parentHash: c1.commit.hash, files }),
-      new Map([["f0", { bytes: xml(["a", "B", "c", "d"]), contentType: "" }]]), db, download);
+      new Map([["f0", { bytes: xml(["a", "B", "c", "d"]), contentType: "" }]]), { db, download });
     expect(next).toMatchObject({ suggestion: "Edit bars 2, 4 in Violin; add 1 measure", basis: "simple_diff" });
     expect(download).toHaveBeenCalledOnce();
 
     expect(await failure(suggestCommitMessage(viewer, project.id, suggestionMetadataSchema.parse({ branch: "main", parentHash: null, files }),
-      new Map([["f0", { bytes: v1, contentType: "" }]]), db))).toBe("403 FORBIDDEN");
+      new Map([["f0", { bytes: v1, contentType: "" }]]), { db }))).toBe("403 FORBIDDEN");
   });
 });
 

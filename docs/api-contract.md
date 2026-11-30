@@ -296,11 +296,11 @@ After writing the file into the score, the plugin updates its embedded metadata 
             "model": "<provider/model>", "basis": "simple_diff" } }
 ```
 
-- The server compares the new primary file with the parent commit's and sends a **compact diff** to the model, never both full files. Until the diff engine is connected, that's a simple measure-level MusicXML diff (`basis: "simple_diff"`). First commits get a suggestion from the file's title and parts (`"initial_commit"`).
+- The server compares the new primary file with the parent commit's and sends a **compact diff** to the model, never both full files. When the score engine (musicdiff, `api/engine/diff`) answers within about 2.5 seconds, it decides what changed (`basis: "structural_diff"`); otherwise a simple measure-level MusicXML diff does (`"simple_diff"`). First commits get a suggestion from the file's title and parts (`"initial_commit"`).
 - **Advisory only:** errors, timeouts (about 10 seconds), and `429` must never block committing. The plugin falls back to an empty message box, and the user can always edit the suggestion.
 - To keep `summary`, send it as `aiSummary` in the commit metadata.
 - Per-user rate limit and a daily cost cap. The provider sits behind one `suggestCommitMessage(diff)` function so it can be swapped.
-- **Implemented (2026-11-23):** `model` is `anthropic/claude-haiku-5-5` when Claude wrote the text, or `scorecontrol/rules-v1` when the server used its rules: no API key configured, the caller's or the deployment's daily cap reached, calls paused for an hour after a key or billing error, Redis unreachable or missing in production, a timeout (about 7 seconds), a refusal, or any other API error. `basis` always describes the input (`simple_diff` or `initial_commit`). Compressed files (`.mxl`, `.mscz`) always get the rules.
+- **Implemented (2026-11-23):** `model` is `anthropic/claude-haiku-5-5` when Claude wrote the text, or `scorecontrol/rules-v1` when the server used its rules: no API key configured, the caller's or the deployment's daily cap reached, calls paused for an hour after a key or billing error, Redis unreachable or missing in production, a timeout (about 7 seconds), a refusal, or any other API error. `basis` always describes the input (`structural_diff`, `simple_diff`, or `initial_commit`). Compressed files (`.mxl`, `.mscz`) always get the rules.
 - **`aiSummary` when the plugin doesn't send one:** the server writes `commits.ai_summary` in the background after the commit (Claude within the author's daily cap, otherwise the rule-based summary). It appears in commit detail within seconds, or a few minutes if a retry is needed.
 
 ## 9a. Project settings and members (web app)

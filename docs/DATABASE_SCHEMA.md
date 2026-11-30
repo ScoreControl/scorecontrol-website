@@ -140,7 +140,7 @@ The project owner (`projects.owner_id`) can do everything. Other people are adde
 
 When a MusicXML or MuseScore blob is uploaded, a parser can read the title, composer, arranger, lyricist, opening key, meter, tempo, measure count, and the list of parts (instruments) into `score_metadata`, keyed by blob. Because blobs never change, this metadata is versioned automatically: comparing C1's and C5's metadata answers "when did we add the viola?"
 
-This is filled today for uncompressed MusicXML by the `SCORE_METADATA` background job (`src/lib/scores/metadata.ts`), once per new blob. `blobs.parsed_ast` is separate and stays empty until the diff/merge team's parser exists: its shape is theirs to define.
+This is filled today for uncompressed MusicXML by the `SCORE_METADATA` background job (`src/lib/scores/metadata.ts`), once per new blob. `blobs.parsed_ast` is separate and stays empty: the score engine (musicdiff `new-library`, `api/engine/`) reads the stored MusicXML and `.mscz` files directly, so there is no parsed model to cache. The column is kept in case a later engine version wants one.
 
 ---
 

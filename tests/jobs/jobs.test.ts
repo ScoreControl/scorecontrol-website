@@ -23,6 +23,9 @@ import { MAX_ATTEMPTS, runJobs, type JobHandlers } from "@/lib/jobs/runner";
 import { summarizeCommit } from "@/lib/jobs/commit-summary";
 import { extractScoreMetadata } from "@/lib/jobs/score-metadata";
 import type { Generate } from "@/lib/llm/generate";
+import type { EngineDeps } from "@/lib/engine/scores";
+import type { EngineResult } from "@/lib/engine/client";
+import type { EngineDiff } from "@/lib/engine/schema";
 import * as jobsRoute from "@/app/api/internal/jobs/route";
 
 const pg = new PGlite();
@@ -50,6 +53,14 @@ const handlersWith = (generate: Generate): JobHandlers => ({
 });
 const llm = (output: { message: string; summary: string }) => vi.fn(async () => ({ ok: true, output })) as unknown as Generate;
 const failing = (reason: string) => vi.fn(async () => ({ ok: false, reason })) as unknown as Generate;
+/** A fake score engine: `diff` answers with `result`; links are fake Storage URLs. */
+function fakeEngine(result: EngineResult<EngineDiff>) {
+  const diff = vi.fn(async () => result);
+  const deps: EngineDeps = { engine: { enabled: true, diff, merge: vi.fn() }, link: async (path) => `https://storage.test/${path}` };
+  return { diff, deps };
+}
+const engineDiff = (changes: EngineDiff["changes"]): EngineResult<EngineDiff> =>
+  ({ ok: true, value: { engine: "test", cost: changes.length, truncated: false, changes, audio: null, metadata: null } });
 
 beforeAll(async () => {
   await pg.exec("alter database postgres set timezone to 'UTC'; set timezone to 'UTC';");
@@ -134,7 +145,7 @@ describe("COMMIT_SUMMARY jobs", () => {
     await runJobs(db, storageDown);
     // The job finishes instead of failing. A first commit with no readable score has nothing to
     // describe, so no summary is written and last_error says why; Claude is never asked.
-    expect(await jobsFor(c1.hash)).toMatchObject([{ status: "DONE", last_error: "No summary: nothing readable to describe." }]);
+    expect(await jobsFor(c1.hash)).toMatchObject([{ status: "DONE", last_error: "Used the rules: LLM skipped. No summary: nothing readable to describe." }]);
     expect(await summaryOf(c1.hash)).toBeNull();
     expect(generate).not.toHaveBeenCalled();
   });
@@ -217,10 +228,60 @@ describe("suggestions with the LLM", () => {
     const c1 = await commit(project.id, null, ["a", "b"]);
     const metadata = suggestionMetadataSchema.parse({ branch: "main", parentHash: c1.hash, files });
     const parts = new Map([["f0", { bytes: xml(["a", "B"]), contentType: "" }]]);
-    await expect(suggestCommitMessage(author, project.id, metadata, parts, db, download, llm({ message: "Change the second bar's pitch", summary: "" })))
+    await expect(suggestCommitMessage(author, project.id, metadata, parts, { db, download, generate: llm({ message: "Change the second bar's pitch", summary: "" }) }))
       .resolves.toEqual({ suggestion: "Change the second bar's pitch", summary: null, basis: "simple_diff", model: "anthropic/claude-haiku-5-5" });
-    await expect(suggestCommitMessage(author, project.id, metadata, parts, db, download, failing("unavailable")))
+    await expect(suggestCommitMessage(author, project.id, metadata, parts, { db, download, generate: failing("unavailable") }))
       .resolves.toMatchObject({ suggestion: "Edit bar 2 in Piano", basis: "simple_diff", model: "scorecontrol/rules-v1" });
+  });
+});
+
+describe("the score engine", () => {
+  it("decides the bars in suggestions when it answers, after storing the new primary", async () => {
+    const { project } = await createProject(author, { name: `Engine ${randomUUID()}`, format: "MUSICXML" }, db);
+    const c1 = await commit(project.id, null, ["a", "b", "c"]);
+    const metadata = suggestionMetadataSchema.parse({ branch: "main", parentHash: c1.hash, files });
+    // Inserting bar 2: the regex comparison would say bars 2-4.
+    const parts = new Map([["f0", { bytes: xml(["a", "NEW", "b", "c"]), contentType: "" }]]);
+    const { diff, deps } = fakeEngine(engineDiff([{ measure: "2", staff: 1, beat: "1.0", kind: "Note", before: null, after: "E4" }]));
+    const upload = vi.fn(async () => {});
+    await expect(suggestCommitMessage(author, project.id, metadata, parts, { db, download, generate: failing("disabled"), engine: deps, upload }))
+      .resolves.toMatchObject({ suggestion: "Edit bar 2 in Piano; add 1 measure", basis: "structural_diff", model: "scorecontrol/rules-v1" });
+    expect(upload).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`^${project.id}/[0-9a-f]{64}$`)), expect.any(Uint8Array), expect.any(String));
+    expect(diff).toHaveBeenCalledWith(expect.objectContaining({ beforeUrl: expect.stringContaining("https://storage.test/"), afterUrl: expect.stringContaining("https://storage.test/") }), { timeoutMs: 2500 });
+
+    // An engine failure is invisible to the user: the regex comparison answers.
+    const down = fakeEngine({ ok: false, reason: "unavailable" });
+    await expect(suggestCommitMessage(author, project.id, metadata, parts, { db, download, generate: failing("disabled"), engine: down.deps, upload }))
+      .resolves.toMatchObject({ suggestion: "Edit bars 2–4 in Piano; add 1 measure", basis: "simple_diff" });
+  });
+
+  it("feeds the summary job, retries while it's down, and records why it fell back", async () => {
+    await drain();
+    const { project } = await createProject(author, { name: `Engine jobs ${randomUUID()}`, format: "MUSICXML" }, db);
+    const c1 = await commit(project.id, null, ["a", "b"]);
+    await drain(); // c1's own jobs
+    const c2 = await commit(project.id, c1.hash, ["a", "NEW", "b"]);
+    const withEngine = (deps: EngineDeps, generate: Generate): JobHandlers => ({
+      ...handlersWith(generate),
+      COMMIT_SUMMARY: (payload, context) => summarizeCommit(payload, context, download, generate, deps),
+    });
+
+    const down = fakeEngine({ ok: false, reason: "unavailable" });
+    expect(await runJobs(db, withEngine(down.deps, failing("disabled")))).toMatchObject({ retrying: 1 });
+    expect(await jobsFor(c2.hash)).toMatchObject([{ status: "PENDING", last_error: "The score engine was unavailable; retrying later." }]);
+
+    const generate = llm({ message: "Insert a bar", summary: "A new bar 2 in the piano." });
+    const up = fakeEngine(engineDiff([{ measure: "2", staff: 1, beat: "1.0", kind: "Note", before: null, after: "E4" }]));
+    await pg.query("update jobs set run_after = now() where dedupe_key = (select id::text from commits where hash = $1)", [c2.hash]);
+    await runJobs(db, withEngine(up.deps, generate));
+    expect(await summaryOf(c2.hash)).toBe("A new bar 2 in the piano.");
+    expect(generate).toHaveBeenCalledWith(expect.objectContaining({ prompt: expect.stringContaining("Piano, bar 2, beat 1.0: Note added E4") }));
+
+    const c3 = await commit(project.id, c2.hash, ["a", "NEW", "c"]);
+    const invalid = fakeEngine({ ok: false, reason: "invalid" });
+    await runJobs(db, withEngine(invalid.deps, failing("disabled")));
+    expect(await summaryOf(c3.hash)).toBe("Piano: bars 3.");
+    expect(await jobsFor(c3.hash)).toMatchObject([{ status: "DONE", last_error: "Engine invalid; used the regex comparison. Used the rules: LLM disabled." }]);
   });
 });
 

@@ -21,6 +21,8 @@ export type EngineOptions = { timeoutMs: number };
 
 export type EngineConfig = { baseUrl: string; secret: string; bypass?: string };
 export type Engine = {
+  /** False without ENGINE_SECRET: every call returns "disabled" without touching the network. */
+  enabled: boolean;
   diff(request: DiffRequest, options: EngineOptions): Promise<EngineResult<EngineDiff>>;
   merge(request: MergeRequest, options: EngineOptions): Promise<EngineResult<EngineMerge>>;
 };
@@ -69,6 +71,7 @@ export function createEngine(config: EngineConfig | null, fetchImpl: typeof fetc
   }
 
   return {
+    enabled: config !== null,
     diff: (request, options) => call("/api/engine/diff", {
       before_url: request.beforeUrl, after_url: request.afterUrl,
       ...(request.beforeNativeUrl && request.afterNativeUrl ? { before_native_url: request.beforeNativeUrl, after_native_url: request.afterNativeUrl } : {}),

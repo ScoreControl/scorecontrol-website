@@ -1,6 +1,7 @@
 /**
  * Minimal MusicXML reading for commit suggestions: title, part names, and each part's measures as raw
- * text. Regex-based on purpose (a "simple_diff"); the real diff engine replaces it later. Only
+ * text. Regex-based on purpose (a "simple_diff"): the fallback when the score engine (src/lib/engine/) is
+ * off or doesn't answer. Only
  * uncompressed MusicXML is readable; .mxl/.mscz are zip files and return null.
  */
 
