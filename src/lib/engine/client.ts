@@ -28,13 +28,14 @@ export type Engine = {
 };
 
 /**
- * Where the functions live: ENGINE_URL, else this deployment (VERCEL_URL, so a preview calls its own
- * functions), else APP_ORIGIN. Null without ENGINE_SECRET.
+ * Where the functions live: ENGINE_URL, else on a Vercel preview its own deployment (VERCEL_URL), else
+ * APP_ORIGIN. Production uses APP_ORIGIN because Vercel's deployment protection covers the generated
+ * *.vercel.app URLs but not the production domain. Null without ENGINE_SECRET.
  */
 export function engineConfig(): EngineConfig | null {
   const secret = process.env.ENGINE_SECRET?.trim();
   if (!secret) return null;
-  const vercel = process.env.VERCEL_URL?.trim();
+  const vercel = process.env.VERCEL_ENV?.trim() === "production" ? undefined : process.env.VERCEL_URL?.trim();
   const baseUrl = process.env.ENGINE_URL?.trim() || (vercel ? `https://${vercel}` : getAppOrigin());
   // Vercel deployment protection blocks server-to-server calls to previews unless this header is sent.
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim() || undefined;

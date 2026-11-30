@@ -40,14 +40,18 @@ describe("engine client", () => {
     expect(failing).toEqual({ ok: false, reason: "invalid", message: "bad link" });
   });
 
-  it("is disabled without a secret, and calls its own deployment by default", async () => {
+  it("is disabled without a secret, and calls its own preview or the production origin by default", async () => {
     expect(await createEngine(null).diff({ beforeUrl: "a", afterUrl: "b" }, options)).toEqual({ ok: false, reason: "disabled" });
     vi.stubEnv("ENGINE_SECRET", "");
     expect(engineConfig()).toBeNull();
     vi.stubEnv("ENGINE_SECRET", "x");
     vi.stubEnv("ENGINE_URL", "");
     vi.stubEnv("VERCEL_URL", "preview-123.vercel.app");
+    vi.stubEnv("VERCEL_ENV", "preview");
     expect(engineConfig()).toMatchObject({ baseUrl: "https://preview-123.vercel.app", secret: "x" });
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("APP_ORIGIN", "https://scorecontrol.example");
+    expect(engineConfig()?.baseUrl).toBe("https://scorecontrol.example");
     vi.stubEnv("ENGINE_URL", "https://engine.example/");
     expect(engineConfig()?.baseUrl).toBe("https://engine.example");
   });
