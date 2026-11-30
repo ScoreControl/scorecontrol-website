@@ -13,6 +13,8 @@ import { z } from "zod";
 export const MAX_FILE_BYTES = 26_214_400;
 /** Distinct paths in one commit's snapshot. */
 export const MAX_FILES_PER_COMMIT = 100;
+/** Distinct file paths across the heads of a project's active branches, after a commit. */
+export const MAX_FILES_PER_PROJECT = 100;
 export const MAX_MESSAGE_LENGTH = 5000;
 export const SHORT_HASH_LENGTH = 7;
 export const DEFAULT_BRANCH = "main";

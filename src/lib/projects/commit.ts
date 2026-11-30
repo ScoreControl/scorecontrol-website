@@ -5,7 +5,7 @@ import type { FileFormat, Prisma, PrismaClient } from "@/generated/prisma/client
 import { getDb } from "@/lib/db";
 import { apiError, notFound, staleParent } from "@/lib/api/errors";
 import { requireProjectRole } from "@/lib/api/roles";
-import { MAX_FILE_BYTES, type CommitResponse, type commitMetadataSchema } from "@/lib/api/contract";
+import { MAX_FILE_BYTES, MAX_FILES_PER_PROJECT, type CommitResponse, type commitMetadataSchema } from "@/lib/api/contract";
 import { blobPath, uploadBlob } from "@/lib/storage";
 import { enqueueJob } from "@/lib/jobs/runner";
 import { branchSelect, commitsAhead, resolveCommit, summarySelect, toBranch, toCommitSummary } from "./service";
@@ -94,6 +94,7 @@ export async function createCommit(userId: string, projectId: string, metadata: 
         ? await forkBranch(tx, userId, projectId, metadata)
         : await lockBranch(tx, projectId, metadata);
 
+      await checkProjectFiles(tx, projectId, branch.id, files.map((f) => f.path));
       if (parent) {
         const previous = await tx.commitFile.findMany({ where: { commitId: parent.id }, select: { path: true, blob: { select: { sha256: true } } } });
         const same = previous.length === files.length &&
@@ -148,6 +149,23 @@ export async function createCommit(userId: string, projectId: string, metadata: 
       return createCommit(userId, projectId, metadata, parts, idempotencyKey, db, upload);
     }
     throw error;
+  }
+}
+
+/**
+ * At most MAX_FILES_PER_PROJECT distinct paths across the heads of the project's active branches once
+ * this commit lands (its snapshot replaces the branch's head). Archived branches don't count.
+ */
+async function checkProjectFiles(tx: Tx, projectId: string, branchId: string, paths: string[]) {
+  const [{ count }] = await tx.$queryRaw<{ count: number }[]>`
+    SELECT count(DISTINCT path)::int AS count FROM (
+      SELECT cf.path FROM branches b JOIN commit_files cf ON cf.commit_id = b.head_commit_id
+      WHERE b.project_id = ${projectId}::uuid AND b.id <> ${branchId}::uuid AND b.archived_at IS NULL
+      UNION ALL
+      SELECT unnest(${paths}::text[])
+    ) files`;
+  if (count > MAX_FILES_PER_PROJECT) {
+    throw apiError("TOO_MANY_FILES", `A project can hold at most ${MAX_FILES_PER_PROJECT} files across its branches; this commit would make ${count}.`, { limit: MAX_FILES_PER_PROJECT, count });
   }
 }
 
