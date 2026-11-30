@@ -152,7 +152,7 @@ Newest first.
 - [ ] Oliver: put `ANTHROPIC_API_KEY` in `.env.local` and the host's environment (never commit it); set `CRON_SECRET`; schedule the sweep (`docs/ENVIRONMENT.md`).
 - [ ] Apply `20261123000000_background_jobs` to the hosted database (`npx prisma migrate deploy`) before deploying this branch.
 - [x] Pre-PR review (2026-11-29): five review agents; critical and important findings fixed.
-- [ ] Open a PR for this branch → `main`.
+- [x] Open a PR for this branch → `main` (PR #12, 2026-11-29).
 - [ ] Follow-up: delete or archive `DONE` job rows older than a few days (the sweep could do it).
 - [ ] Diff team: agree the `parsed_ast` shape and the diff/merge interface; then PR routes and `ai_conflict_notes`.
 
