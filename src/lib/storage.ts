@@ -38,6 +38,35 @@ export async function uploadBlob(storagePath: string, bytes: Uint8Array, content
   if (error && !/exists|duplicate/i.test(error.message)) throw unavailable();
 }
 
+/** How long the engine's download and upload links stay valid. The engine finishes well within this. */
+const LINK_SECONDS = 5 * 60;
+
+/** A short-lived download link, for the engine functions (they never get Storage keys). */
+export async function signedDownloadUrl(storagePath: string): Promise<string> {
+  const { data, error } = await storageClient().storage.from(BLOBS_BUCKET).createSignedUrl(storagePath, LINK_SECONDS);
+  if (error || !data?.signedUrl) throw unavailable();
+  return data.signedUrl;
+}
+
+/** A one-time upload link for `storagePath`, for the engine's merged file. */
+export async function signedUploadUrl(storagePath: string): Promise<string> {
+  const { data, error } = await storageClient().storage.from(BLOBS_BUCKET).createSignedUploadUrl(storagePath);
+  if (error || !data?.signedUrl) throw unavailable();
+  return data.signedUrl;
+}
+
+/**
+ * Moves an object to its content-addressed path. If the destination already exists it holds the same
+ * bytes, so the source is just removed.
+ */
+export async function moveBlob(from: string, to: string): Promise<void> {
+  const bucket = storageClient().storage.from(BLOBS_BUCKET);
+  const { error } = await bucket.move(from, to);
+  if (!error) return;
+  if (!/exists|duplicate/i.test(error.message)) throw unavailable();
+  await bucket.remove([from]);
+}
+
 /**
  * Removes every object under `{projectId}/` after the project's rows are deleted. Best effort:
  * leftover objects are unreachable (no rows point at them) and only cost storage.

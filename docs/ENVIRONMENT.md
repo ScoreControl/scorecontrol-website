@@ -15,6 +15,9 @@
 | `LLM_DAILY_USER_CAP_USD` | No | LLM spend per user per UTC day, in dollars. Default `0.05`. A malformed value means 0 (LLM off). |
 | `LLM_DAILY_GLOBAL_CAP_USD` | No | LLM spend for the whole deployment per UTC day. Default `0.50`. A malformed value means 0 (LLM off). |
 | `CRON_SECRET` | Production | Server-only secret, 32+ random characters. Authorizes the background job sweep (`/api/internal/jobs`); without it the route answers 404. |
+| `ENGINE_SECRET` | Production | Server-only secret, 32+ random characters, shared by the website and the engine functions (`api/engine/*.py`, same Vercel project). Without it the website skips the engine (regex comparison, approximate merge checks) and the functions answer 404. |
+| `ENGINE_URL` | No | Where the engine functions live. Default: this deployment (`VERCEL_URL`), else `APP_ORIGIN`. Set it only to point at another deployment. |
+| `VERCEL_AUTOMATION_BYPASS_SECRET` | Previews | Set by Vercel when "Protection Bypass for Automation" is on. Lets the website call its own engine functions on a protected preview. |
 
 Public values are inlined at build time, so set them before building each environment. Use `localhost` or `127.0.0.1` consistently; they are different origins.
 
@@ -70,6 +73,15 @@ Budget sizing: with the defaults, the worst case is $0.50 a day (about 1,000 cal
 
   `pg_net` must be enabled too (Database → Extensions). A paused free-tier project runs nothing.
 - **Vercel Cron** (only when hosting on Vercel): add `{ "crons": [{ "path": "/api/internal/jobs", "schedule": "*/5 * * * *" }] }` to `vercel.json` and set `CRON_SECRET` in the project; Vercel sends the header itself. The Hobby plan runs crons at most once a day.
+
+## Score engine (diff and merge)
+
+The diff team's musicdiff library (`new-library`, pinned in `requirements.txt`) runs as two Vercel Python functions in this project: `POST /api/engine/diff` (what changed between two MusicXML versions, plus audio and metadata changes for `.mscz` pairs) and `POST /api/engine/merge` (3-way merge of three `.mscz` versions). Code in `api/engine/` and `api/_engine/`; tests in `tests/engine_py/` (`pip install -r requirements.txt -r requirements-dev.txt`, then `python -m pytest tests/engine_py`).
+
+- Only the website calls them, with `Authorization: Bearer <ENGINE_SECRET>`. They take short-lived Storage links (created by the website) and only accept links on the project's Supabase host, so they never hold Storage keys.
+- No MuseScore program is needed: the diff reads MusicXML, and the merge unzips and edits `.mscz` XML.
+- Size: about 200 MB installed, of which 66 MB is music21's sample corpus (unused). Vercel's function limit is 250 MB; check the first preview deployment's build output.
+- Locally, `npm run dev` doesn't serve the Python functions. Run `vercel dev`, or leave `ENGINE_SECRET` unset to use the fallbacks.
 
 ## Before launch
 
