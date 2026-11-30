@@ -312,9 +312,13 @@ describe("pull requests", () => {
     const first = await errorOf(mergePullRequest(owner, id, 1, { db, engine: engine.deps, uploadLink: async (p) => p }));
     expect((first!.details as { conflicts: { key: string }[] }).conflicts.map((c) => c.key)).toEqual(["notation:1:1", "notation:1:1#2"]);
     expect(await notesJobs(id)).toBe(1);
+    // Retrying before the notes job has run doesn't queue (and pay for) a second one.
+    await errorOf(mergePullRequest(owner, id, 1, { db, engine: engine.deps, uploadLink: async (p) => p }));
+    expect(await notesJobs(id)).toBe(1);
     const { rows: [job] } = await pg.query<{ payload: unknown }>("select payload from jobs where kind = 'CONFLICT_NOTES' order by created_at desc limit 1");
     const generate = vi.fn(async () => ({ ok: true, output: { notes: [{ key: "notation:1:1", note: "One." }, { key: "notation:1:1#2", note: "Two." }] } })) as unknown as Generate;
     await explainConflicts(job.payload, { db, attempt: 1, lastAttempt: false }, generate);
+    await pg.query("update jobs set status = 'DONE' where kind = 'CONFLICT_NOTES'");
 
     // Trying again with the same heads keeps both notes and queues nothing new.
     const again = await errorOf(mergePullRequest(owner, id, 1, { db, engine: engine.deps, uploadLink: async (p) => p }));

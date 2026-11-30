@@ -156,9 +156,14 @@ async function recordConflicts(db: Db, pull: PullRow, userId: string, stored: St
     const notes = new Map(sameHeads ? current.conflicts.flatMap((c) => (c.note ? [[c.key, c.note] as const] : [])) : []);
     const conflicts = stored.conflicts.map((c) => ({ ...c, note: notes.get(c.key) ?? null }));
     await tx.pullRequest.update({ where: { id: pull.id }, data: { aiConflictNotes: { ...stored, conflicts } as unknown as Prisma.InputJsonValue } });
-    // One job per attempt that still needs notes; the job only fills empty notes for the current heads.
+    // Queue notes when some are missing, unless a job for these same heads hasn't finished yet: it will
+    // fill them, and a second one would pay Claude for the same notes. (A job for older heads skips the
+    // replaced set, so new heads always get their own job.)
     if (conflicts.some((c) => c.note === null)) {
-      await enqueueJob(tx, "CONFLICT_NOTES", `${pull.id}:${randomUUID()}`, { pullRequestId: pull.id, userId });
+      const [queued] = sameHeads ? await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM jobs WHERE kind = 'CONFLICT_NOTES' AND status IN ('PENDING', 'RUNNING')
+          AND payload->>'pullRequestId' = ${pull.id} LIMIT 1` : [];
+      if (!queued) await enqueueJob(tx, "CONFLICT_NOTES", `${pull.id}:${randomUUID()}`, { pullRequestId: pull.id, userId });
     }
     return conflicts;
   });
