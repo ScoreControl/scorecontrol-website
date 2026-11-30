@@ -108,6 +108,12 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-11-30, `feat/engine-functions` (Oliver):** Review fixes (five review agents).
+    - **Conflict notes survive retries:** a merge retried with the same heads keeps Claude's notes; a notes job is queued only when some are missing, and every conflict gets a note (batches of 20).
+    - **Conflicts are never lost:** file conflicts are reported even when the score can't be merged (plus a `score` entry); a failed engine merge without conflicts is a 500; conflict keys are unique (`#2`).
+    - **Races:** edits and closes apply only if the status is unchanged; migration `20261130000100_open_pull_request_pair` adds a partial unique index (one open pull request per branch pair).
+    - **Engine errors say why:** Storage 3xx/4xx is `STORAGE_REJECTED` (permanent), redirects are refused, a 409 upload is a failure; the client names timeouts and network errors; `last_error` and `details.engine` carry the message. Python outputs match the zod schemas key for key.
+    - 387 Vitest and 10 pytest tests pass; lint, typecheck, and the CI-style build pass.
 - **2026-11-30, `feat/engine-functions` (Oliver):** The score engine and everything on top of it, on a branch from `feat/llm-commit-message-suggestions` (rebase onto `main` once PR #12 merges).
     - **Engine:** Vercel Python functions `POST /api/engine/diff` and `/api/engine/merge` around the diff team's musicdiff `new-library` (pinned `26ee46e`): notation changes with measure, staff, and beat; audio and metadata changes for `.mscz` pairs; measure-level 3-way merge of `.mscz` files with structured conflicts. Website-only (`ENGINE_SECRET`), Storage links only on the project's Supabase host. 8 pytest tests and a CI job.
     - **Client:** `src/lib/engine/` (zod-checked, never throws; production calls `APP_ORIGIN`, previews their own `VERCEL_URL`). Storage gained signed download and upload links and a content-addressed move.
@@ -166,7 +172,9 @@ Newest first.
 - [x] Engine functions (diff, merge), client, engine-backed suggestions and summaries.
 - [x] Pull requests: routes, merging, conflicts, `CONFLICT_NOTES` job. Project file cap.
 - [ ] First Vercel preview: check the Python bundle size and that `/api/engine/*` answers; set `ENGINE_SECRET` (and turn on Protection Bypass for Automation for previews).
-- [ ] Apply `20261130000000_conflict_notes_job` to the hosted database (after `20261123000000_background_jobs`).
+- [ ] Apply `20261130000000_conflict_notes_job` and `20261130000100_open_pull_request_pair` to the hosted database (after `20261123000000_background_jobs`).
+- [x] Review (2026-11-30): five review agents; critical and important findings fixed.
+- [ ] Follow-ups: type `FileVersion.role`/`format` as the Prisma enums; a zod schema for stored conflicts; queue a summary for merge commits.
 - [ ] Contract review with the plugin developer: section 9b, `.mscz` as `role: "native"`, the project file cap, and the 4.5 MB limit on Vercel.
 - [ ] Ryan: pull request list, changes, merge, and conflict-notes pages.
 - [ ] Open a PR for this branch → `main` after PR #12 merges.
