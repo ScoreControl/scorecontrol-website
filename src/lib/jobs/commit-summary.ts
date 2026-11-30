@@ -56,8 +56,9 @@ export async function summarizeCommit(payload: unknown, { db, lastAttempt }: Job
   const notes: string[] = [];
   const diff = before ? await diffSnapshots(engine, before, after, ENGINE_TIMEOUT_MS) : null;
   if (diff && !diff.ok) {
-    if (diff.reason === "unavailable" && !lastAttempt) throw new Error("The score engine was unavailable; retrying later.");
-    if (diff.reason !== "disabled") notes.push(`Engine ${diff.reason}; used the regex comparison.`);
+    const why = diff.message ? ` (${diff.message})` : "";
+    if (diff.reason === "unavailable" && !lastAttempt) throw new Error(`The score engine was unavailable${why}; retrying later.`);
+    if (diff.reason !== "disabled") notes.push(`Engine ${diff.reason}${why}; used the regex comparison.`);
   }
   const changes = diff?.ok ? { changes: diff.value.changes, truncated: diff.value.truncated } : undefined;
   const draft = before ? diffSuggestion(before, after, changes?.changes) : initialSuggestion(primary, files.filter((f) => f.path !== primary.path));

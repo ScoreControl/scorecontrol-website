@@ -5,8 +5,9 @@ import { engineDiffSchema, engineMergeSchema, type EngineDiff, type EngineMerge 
 
 /**
  * Calls the engine functions (api/engine/*.py, deployed with the website) over HTTP with ENGINE_SECRET.
- * Never throws: every failure comes back as a reason, and callers fall back (to the regex comparison for
- * suggestions, or to an approximate check for pull requests).
+ * Never throws: every failure comes back as a reason plus a message saying what happened. Suggestions and
+ * summaries fall back to the regex comparison; pull request merges answer 503 or 500 instead, and the
+ * changes view reports the score as "unavailable".
  *
  * "unavailable" (network, timeout, 5xx) is worth retrying later; "invalid" (a 4xx or a response that
  * doesn't match the schema) won't change on a retry; "disabled" means no ENGINE_SECRET is configured.
@@ -42,6 +43,13 @@ export function engineConfig(): EngineConfig | null {
   return { baseUrl: baseUrl.replace(/\/+$/, ""), secret, bypass };
 }
 
+/** "timed out", or the network error's name and code (a wrong ENGINE_URL shows up as ENOTFOUND, ECONNREFUSED, ...). */
+function describeFetchError(error: unknown): string {
+  const e = error as { name?: string; message?: string; cause?: { code?: string; message?: string } } | null;
+  if (e?.name === "TimeoutError" || e?.name === "AbortError") return "The engine timed out.";
+  return `Couldn't reach the engine: ${e?.name ?? "Error"}: ${e?.cause?.code ?? e?.cause?.message ?? e?.message ?? "unknown"}`.slice(0, 300);
+}
+
 export function createEngine(config: EngineConfig | null, fetchImpl: typeof fetch = fetch): Engine {
   async function call<S extends z.ZodType>(path: string, body: Record<string, unknown>, schema: S, { timeoutMs }: EngineOptions): Promise<EngineResult<z.infer<S>>> {
     if (!config) return { ok: false, reason: "disabled" };
@@ -58,10 +66,18 @@ export function createEngine(config: EngineConfig | null, fetchImpl: typeof fetc
         cache: "no-store",
         signal: AbortSignal.timeout(timeoutMs),
       });
-    } catch {
-      return { ok: false, reason: "unavailable", message: "The engine didn't answer in time." };
+    } catch (error) {
+      return { ok: false, reason: "unavailable", message: describeFetchError(error) };
     }
-    const json: unknown = await response.json().catch(() => null);
+    let json: unknown = null;
+    try {
+      json = await response.json();
+    } catch (error) {
+      // A timeout while the body is still arriving is an outage, not a bad answer.
+      if ((error as Error)?.name === "TimeoutError" || (error as Error)?.name === "AbortError") {
+        return { ok: false, reason: "unavailable", message: describeFetchError(error) };
+      }
+    }
     if (!response.ok) {
       const message = (json as { error?: { message?: unknown } } | null)?.error?.message;
       const text = typeof message === "string" ? message : `HTTP ${response.status}`;

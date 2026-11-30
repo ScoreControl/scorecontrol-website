@@ -6,7 +6,7 @@ import * as z from "zod";
  */
 
 export const engineChangeSchema = z.object({
-  /** Measure number as the score labels it ("12", "3b"); null for score-level changes. */
+  /** Measure number as the score labels it ("12", "3b"); "0" for score-level changes; null if unparsable. */
   measure: z.string().nullable(),
   /** 1-based staff (part) number; 0 for score-level changes such as metadata. */
   staff: z.number().int().nullable(),

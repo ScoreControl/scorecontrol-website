@@ -26,6 +26,8 @@ describe("engine client", () => {
     const cases: [() => Promise<Response>, string][] = [
       [async () => { throw new DOMException("timeout", "TimeoutError"); }, "unavailable"],
       [async () => json(502, { error: { code: "STORAGE_UNAVAILABLE", message: "down" } }), "unavailable"],
+      [async () => json(429, { error: { message: "slow down" } }), "unavailable"],
+      [async () => json(422, { error: { code: "STORAGE_REJECTED", message: "HTTP 403" } }), "invalid"],
       [async () => json(400, { error: { code: "INVALID_REQUEST", message: "bad link" } }), "invalid"],
       [async () => json(404, { error: { code: "NOT_FOUND", message: "Not found." } }), "invalid"],
       [async () => json(200, { unexpected: true }), "invalid"],
@@ -38,6 +40,16 @@ describe("engine client", () => {
     const failing = await createEngine(config, vi.fn(async () => json(400, { error: { message: "bad link" } })) as unknown as typeof fetch)
       .merge({ baseUrl: "a", oursUrl: "b", theirsUrl: "c", uploadUrl: "d" }, options);
     expect(failing).toEqual({ ok: false, reason: "invalid", message: "bad link" });
+  });
+
+  it("says what actually went wrong: a timeout, a timeout mid-body, or an unreachable host", async () => {
+    const timeout = () => Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" });
+    const call = (respond: () => Promise<Response>) => createEngine(config, vi.fn(respond) as unknown as typeof fetch).diff({ beforeUrl: "a", afterUrl: "b" }, options);
+    expect(await call(async () => { throw timeout(); })).toEqual({ ok: false, reason: "unavailable", message: "The engine timed out." });
+    const midBody = new Response(new ReadableStream({ start(controller) { controller.error(timeout()); } }), { status: 200 });
+    expect(await call(async () => midBody)).toEqual({ ok: false, reason: "unavailable", message: "The engine timed out." });
+    const dns = Object.assign(new TypeError("fetch failed"), { cause: { code: "ENOTFOUND" } });
+    expect(await call(async () => { throw dns; })).toEqual({ ok: false, reason: "unavailable", message: "Couldn't reach the engine: TypeError: ENOTFOUND" });
   });
 
   it("is disabled without a secret, and calls its own preview or the production origin by default", async () => {
