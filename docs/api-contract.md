@@ -244,7 +244,7 @@ One call serves three plugin needs: the pre-commit guard, the "refresh" button, 
 
 **Server steps, all in one transaction:**
 
-1. Check the role (editor), the limits (25 MB per file, 100 files), and hash every file.
+1. Check the role (editor), the limits (25 MB per file, 100 files per commit, and 100 distinct paths across the heads of the project's active branches once this commit lands), and hash every file.
 2. Lock the target branch row (`SELECT ... FOR UPDATE`).
 3. **No `newBranch`:** `parentHash` must equal the branch head (or both are null for the first commit). Otherwise `409 STALE_PARENT`.
 4. **With `newBranch`:** `parentHash` must be an existing commit in this project. The server creates `newBranch.name` pointing at it and commits onto the new branch. This handles both "edit an old commit, then commit" and "someone committed first". A taken name returns `409 BRANCH_EXISTS`.
@@ -394,7 +394,7 @@ To resolve conflicts, merge the target into the source branch by hand in MuseSco
 | 409 | `MERGE_CONFLICTS` | Both branches changed the same bars or files (`details.conflicts`) | Resolve in MuseScore, commit to the source, merge again |
 | 409 | `NEEDS_MANUAL_MERGE` | Both branches changed the score and it can't be merged automatically | Merge by hand in MuseScore |
 | 413 | `FILE_TOO_LARGE` | A file is over 25 MB | Show the limit |
-| 413 | `TOO_MANY_FILES` | Over 100 files in the snapshot | Show the limit |
+| 413 | `TOO_MANY_FILES` | Over 100 files in the snapshot, or over 100 distinct paths across the project's active branches (`details.limit`, `details.count`) | Show the limit; archiving an old branch frees its paths |
 | 413 | `REQUEST_TOO_LARGE` | Whole request too large | Show the limit |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Wrong `Content-Type` | Fix the request |
 | 422 | `NO_CHANGES` | Snapshot identical to the parent | Nothing to commit |
@@ -428,5 +428,10 @@ Additions to the plan, for review:
 Still open (from the plan's risks):
 
 - **Detecting local changes:** re-exported MusicXML can differ byte for byte with no musical change. The server returns `NO_CHANGES` only for identical bytes. Should the plugin use MuseScore's modified flag, or should the server normalize MusicXML before hashing?
-- **Where parsing happens:** server-side in the background (proposed), or the plugin sends a parsed form. Confirm with the diff team.
-- **Large uploads:** if files near 25 MB hit the host's request body limit, switch to a two-step upload (check missing hashes, upload straight to Storage, commit by reference). Only the commit request body would change.
+- **Where parsing happens:** decided (2026-11-30): nowhere ahead of time. The score engine (musicdiff `new-library`, `api/engine/`) reads the stored files when it diffs or merges, so `parsed_ast` stays empty and the plugin sends plain files.
+- **Large uploads:** if files near 25 MB hit the host's request body limit, switch to a two-step upload (check missing hashes, upload straight to Storage, commit by reference). Only the commit request body would change. On Vercel the limit is 4.5 MB per request and response, so today commits and blob downloads over about 4.5 MB fail there.
+
+Optional plugin improvements (for the contract review; nothing on the server depends on them):
+
+- **Send the `.mscz` with every commit** as a `role: "native"`, `format: "MSCZ"` file next to the MusicXML. With it, pull requests can merge scores both branches changed (section 9b); without it, they can only report overlapping bars. The plugin's commit export is still a TODO, so this is a small addition there.
+- **Two-step uploads and download links** (above), if large scores need to work on Vercel.
