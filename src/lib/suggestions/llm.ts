@@ -1,6 +1,6 @@
 import * as z from "zod";
 import { readMusicXml, type ScoreOutline } from "./musicxml";
-import { fit, type FileVersion, type Suggestion } from "./rules";
+import { cut, fit, type FileVersion, type Suggestion } from "./rules";
 import type { Generate, LlmResult } from "@/lib/llm/generate";
 
 /**
@@ -41,7 +41,7 @@ const quote = (text: string) => text.replace(/<\/?score_data/gi, (tag) => tag.re
 function compact(xml: string | undefined) {
   if (xml === undefined) return "(absent)";
   const text = xml.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
-  return text.length <= MAX_MEASURE_CHARS ? text : `${text.slice(0, MAX_MEASURE_CHARS)}…[truncated]`;
+  return text.length <= MAX_MEASURE_CHARS ? text : `${cut(text, MAX_MEASURE_CHARS)}…[truncated]`;
 }
 const longest = (outline: ScoreOutline) => Math.max(0, ...[...outline.measures.values()].map((m) => m.size));
 

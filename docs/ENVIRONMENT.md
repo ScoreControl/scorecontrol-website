@@ -13,7 +13,7 @@
 | `SUPABASE_SECRET_KEY` | Yes | Server-only `sb_secret_...` key from the same project, used for username lookups. Legacy JWT `service_role` keys are rejected. Never `NEXT_PUBLIC_`. |
 | `ANTHROPIC_API_KEY` | No | Server-only secret. Turns on Claude Haiku 5.5 for commit message suggestions and commit summaries. Empty means the free rule-based text. Never `NEXT_PUBLIC_`. |
 | `LLM_DAILY_USER_CAP_USD` | No | LLM spend per user per UTC day, in dollars. Default `0.05`. A malformed value means 0 (LLM off). |
-| `LLM_DAILY_GLOBAL_CAP_USD` | No | LLM spend for the whole deployment per UTC day. Default `0.50`. |
+| `LLM_DAILY_GLOBAL_CAP_USD` | No | LLM spend for the whole deployment per UTC day. Default `0.50`. A malformed value means 0 (LLM off). |
 | `CRON_SECRET` | Production | Server-only secret, 32+ random characters. Authorizes the background job sweep (`/api/internal/jobs`); without it the route answers 404. |
 
 Public values are inlined at build time, so set them before building each environment. Use `localhost` or `127.0.0.1` consistently; they are different origins.
@@ -49,7 +49,7 @@ Per IP: login and password change 30 per 5 min, signup and username claims 5 per
 
 ## LLM and background jobs
 
-**LLM calls.** With `ANTHROPIC_API_KEY` set, suggestions and commit summaries come from Claude Haiku 5.5 (about $0.0004 per call). Every call reserves its worst-case cost against both daily caps first and settles to the real cost after, so the caps hold even under concurrent requests. Counters live in Upstash Redis (the same `UPSTASH_REDIS_*` as rate limiting) or in memory locally. In production without Redis, LLM calls are off. When the API rejects the key itself (invalid, out of credit: HTTP 400-404), all calls pause for an hour. Every failure falls back to the rule-based text, so users never see an error.
+**LLM calls.** With `ANTHROPIC_API_KEY` set, suggestions and commit summaries come from Claude Haiku 5.5 (about $0.0004 per call). Every call reserves its worst-case cost against both daily caps first and settles to the real cost after, so the caps hold even under concurrent requests. Counters live in Upstash Redis (the same `UPSTASH_REDIS_*` as rate limiting) or in memory locally. In production without Redis, LLM calls are off. When the API rejects the key itself (HTTP 401-404, or a 400 about credit or billing), all calls pause for an hour; any other 4xx fails only that request. If Redis is unreachable, no call is made and background summaries retry later. Every failure falls back to the rule-based text, so users never see an error.
 
 Budget sizing: with the defaults, the worst case is $0.50 a day (about 1,000 calls), so a $15 key lasts at least 30 days. Also set a monthly spend limit on the key's workspace in the Claude Console as a backstop.
 

@@ -6,15 +6,21 @@ import { getAnthropic, LLM_MODEL, PRICE_NANO } from "./client";
 import { getBudget, type Budget } from "./budget";
 
 /**
- * One structured-output call to Claude Haiku 5.5, inside the spend caps. Never throws: every failure
- * comes back as a reason, and callers fall back to their rule-based text.
+ * One structured-output call to Claude Haiku 5.5, inside the spend caps. Every expected failure comes
+ * back as a reason, and callers fall back to their rule-based text. Only a programming error (not an
+ * SDK or API error) is thrown, so it shows up in the job's last_error or the route's 500.
  *
  * Retries: the SDK retries 408, 409, 429, 5xx, and connection errors itself (exponential backoff,
  * honoring retry-after) up to `maxRetries` times, each attempt limited to `timeoutMs`; `deadlineMs`
- * bounds the whole call. Errors that mean the key itself is unusable (400-404, including a 402 when the
- * credit runs out) pause every call for an hour, so a dead key isn't hit on each request.
+ * bounds the whole call. Errors that mean the key itself is unusable (401-404, or a 400 about credit or
+ * billing) pause every call for an hour, so a dead key isn't hit on each request. Any other 4xx is a
+ * problem with this one request ("invalid") and pauses nothing.
  */
 
+/**
+ * Why there's no LLM output. "unavailable" is the only one worth retrying later: the API, the key, or
+ * the spend store is failing. The rest won't change on a retry of the same request.
+ */
 export type LlmFailure = "disabled" | "skipped" | "paused" | "over_budget" | "refused" | "invalid" | "unavailable";
 export type LlmResult<T> = { ok: true; output: T } | { ok: false; reason: LlmFailure };
 
@@ -32,7 +38,13 @@ export type LlmDeps = { client: Pick<Anthropic, "messages"> | null; budget: Budg
 export type Generate = <S extends z.ZodType>(request: LlmRequest<S>) => Promise<LlmResult<z.infer<S>>>;
 
 const MAX_RETRIES = 2;
-const KEY_PROBLEMS = new Set([400, 401, 402, 403, 404]);
+const KEY_PROBLEMS = new Set([401, 402, 403, 404]);
+
+/** True when the error means every call would fail the same way, not just this request. */
+function keyProblem(error: InstanceType<typeof Anthropic.APIError>) {
+  return KEY_PROBLEMS.has(error.status!) || (error.status === 400 && /credit|billing/i.test(error.message));
+}
+const retryable = (status: number) => status === 408 || status === 409 || status === 429 || status >= 500;
 
 /** Worst case for a prompt: about 3 characters per token, plus every output token allowed. */
 export function estimateNano(system: string, prompt: string, maxTokens: number) {
@@ -47,9 +59,15 @@ export function costNano(usage: Anthropic.Usage) {
 export async function generateWith<S extends z.ZodType>(deps: LlmDeps, request: LlmRequest<S>): Promise<LlmResult<z.infer<S>>> {
   const { client, budget } = deps;
   if (!client || !budget) return { ok: false, reason: "disabled" };
-  if (await budget.paused()) return { ok: false, reason: "paused" };
   const estimate = estimateNano(request.system, request.prompt, request.maxTokens);
-  const reservation = await budget.reserve(request.userId, estimate);
+  let reservation;
+  try {
+    if (await budget.paused()) return { ok: false, reason: "paused" };
+    reservation = await budget.reserve(request.userId, estimate);
+  } catch {
+    // The spend store is unreachable: no call without a working cap, but a later retry may succeed.
+    return { ok: false, reason: "unavailable" };
+  }
   if (!reservation) return { ok: false, reason: "over_budget" };
 
   let response;
@@ -67,12 +85,15 @@ export async function generateWith<S extends z.ZodType>(deps: LlmDeps, request: 
     if (error instanceof Anthropic.APIError && error.status !== undefined) {
       // An HTTP error response means no tokens were generated.
       await reservation.settle(0);
-      if (KEY_PROBLEMS.has(error.status)) await budget.pause();
+      if (keyProblem(error)) await budget.pause();
+      else if (!retryable(error.status)) return { ok: false, reason: "invalid" };
       return { ok: false, reason: "unavailable" };
     }
     // Timeouts and aborts may still be billed, and a parse failure was; keep the estimate counted.
     await reservation.settle(estimate);
-    return { ok: false, reason: error instanceof Anthropic.APIError ? "unavailable" : "invalid" };
+    if (error instanceof Anthropic.APIError) return { ok: false, reason: "unavailable" };
+    if (error instanceof Anthropic.AnthropicError) return { ok: false, reason: "invalid" };
+    throw error;
   }
 
   await reservation.settle(costNano(response.usage));

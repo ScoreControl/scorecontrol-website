@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import * as z from "zod";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createBudget, memoryStore, NANO_PER_USD } from "@/lib/llm/budget";
+import { createBudget, getBudget, memoryStore, NANO_PER_USD } from "@/lib/llm/budget";
 import { costNano, estimateNano, generateWith, type LlmDeps, type LlmRequest } from "@/lib/llm/generate";
 
 const schema = z.object({ message: z.string(), summary: z.string() });
@@ -14,7 +14,9 @@ function client(result: unknown) {
   const parse = vi.fn(async () => { if (result instanceof Error) throw result; return result; });
   return { parse, client: { messages: { parse } } as unknown as LlmDeps["client"] };
 }
-const httpError = (status: number) => Anthropic.APIError.generate(status, { type: "error", error: { type: "x", message: "m" } }, "m", new Headers());
+const httpError = (status: number, message = "m") =>
+  Anthropic.APIError.generate(status, { type: "error", error: { type: "x", message } }, message, new Headers());
+const brokenStore = () => ({ incrBy: async () => { throw new Error("down"); }, exists: async () => { throw new Error("down"); }, setFlag: async () => {} });
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
@@ -47,7 +49,7 @@ describe("budget", () => {
     expect(await budget.reserve("c", 1)).toBeNull();
   });
 
-  it("pauses for an hour, and a failing store counts as paused and over budget", async () => {
+  it("pauses for an hour, and a failing store throws instead of answering", async () => {
     let clock = 0;
     const budget = createBudget(memoryStore(() => clock));
     expect(await budget.paused()).toBe(false);
@@ -56,9 +58,26 @@ describe("budget", () => {
     clock += 60 * 60_000;
     expect(await budget.paused()).toBe(false);
 
-    const broken = createBudget({ incrBy: async () => { throw new Error("down"); }, exists: async () => { throw new Error("down"); }, setFlag: async () => {} });
-    expect(await broken.paused()).toBe(true);
-    expect(await broken.reserve("a", 1)).toBeNull();
+    const broken = createBudget(brokenStore());
+    await expect(broken.paused()).rejects.toThrow("down");
+    await expect(broken.reserve("a", 1)).rejects.toThrow("down");
+  });
+
+  it("settles a reservation only once", async () => {
+    const store = memoryStore();
+    const reservation = await createBudget(store, () => new Date("2026-11-23T12:00:00Z")).reserve("a", 1000);
+    await reservation!.settle(400);
+    await reservation!.settle(0);
+    expect(await store.incrBy("scorecontrol:llm:spend:user:a:2026-11-23", 0, 60)).toBe(400);
+  });
+
+  it("has no budget in production without Redis, and a memory budget elsewhere", () => {
+    vi.stubEnv("UPSTASH_REDIS_REST_URL", "");
+    vi.stubEnv("UPSTASH_REDIS_REST_TOKEN", "");
+    vi.stubEnv("NODE_ENV", "production");
+    expect(getBudget()).toBeNull();
+    vi.stubEnv("NODE_ENV", "development");
+    expect(getBudget()).not.toBeNull();
   });
 });
 
@@ -92,6 +111,8 @@ describe("generateWith", () => {
     expect(await generateWith({ client: c, budget: paused }, request)).toEqual({ ok: false, reason: "paused" });
     vi.stubEnv("LLM_DAILY_USER_CAP_USD", "0");
     expect(await generateWith({ client: c, budget: budget() }, request)).toEqual({ ok: false, reason: "over_budget" });
+    // An unreachable spend store is an outage worth retrying, never an uncapped call.
+    expect(await generateWith({ client: c, budget: createBudget(brokenStore()) }, request)).toEqual({ ok: false, reason: "unavailable" });
     expect(parse).not.toHaveBeenCalled();
   });
 
@@ -104,9 +125,9 @@ describe("generateWith", () => {
   });
 
   it("pauses every call after a key or billing error, but not after a rate limit or timeout", async () => {
-    for (const status of [400, 401, 402, 403]) {
+    for (const error of [httpError(401), httpError(402), httpError(403), httpError(404), httpError(400, "Your credit balance is too low to access the API.")]) {
       const b = budget();
-      expect(await generateWith({ client: client(httpError(status)).client, budget: b }, request)).toEqual({ ok: false, reason: "unavailable" });
+      expect(await generateWith({ client: client(error).client, budget: b }, request)).toEqual({ ok: false, reason: "unavailable" });
       expect(await b.paused()).toBe(true);
     }
     for (const error of [httpError(429), httpError(529), new Anthropic.APIConnectionTimeoutError()]) {
@@ -114,6 +135,20 @@ describe("generateWith", () => {
       expect(await generateWith({ client: client(error).client, budget: b }, request)).toEqual({ ok: false, reason: "unavailable" });
       expect(await b.paused()).toBe(false);
     }
+  });
+
+  it("fails only the one request on any other 4xx, without pausing", async () => {
+    for (const status of [400, 413, 422]) {
+      const b = budget();
+      expect(await generateWith({ client: client(httpError(status, "prompt is malformed")).client, budget: b }, request)).toEqual({ ok: false, reason: "invalid" });
+      expect(await b.paused()).toBe(false);
+    }
+  });
+
+  it("reports unparsable output as invalid, and rethrows a programming error", async () => {
+    const parseError = new Anthropic.AnthropicError("Failed to parse structured output");
+    expect(await generateWith({ client: client(parseError).client, budget: budget() }, request)).toEqual({ ok: false, reason: "invalid" });
+    await expect(generateWith({ client: client(new TypeError("boom")).client, budget: budget() }, request)).rejects.toThrow("boom");
   });
 
   it("refunds failed HTTP calls and keeps timeouts counted", async () => {

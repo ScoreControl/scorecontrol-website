@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { cleanMessage, describeChange, writeWithLlm, type ChangeInput } from "@/lib/suggestions/llm";
+import { cut, fit } from "@/lib/suggestions/rules";
 import type { Generate } from "@/lib/llm/generate";
 
 const xml = (title: string, bars: string[]) => new TextEncoder().encode(
@@ -67,5 +68,21 @@ describe("writeWithLlm", () => {
 
   it("cuts long messages to 72 characters", () => {
     expect(cleanMessage("x".repeat(100))).toHaveLength(72);
+  });
+});
+
+describe("cutting text", () => {
+  // A lone surrogate half makes the API reject the whole prompt with a 400.
+  const loneHalf = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+  it("never splits an emoji, in fit or in the measure excerpts", () => {
+    expect(cut("ab\u{1F3B5}", 3)).toBe("ab");
+    expect(cut("ab\u{1F3B5}", 4)).toBe("ab\u{1F3B5}");
+    expect(fit(`${"a".repeat(70)}\u{1F3B5}bbb`)).toBe(`${"a".repeat(70)}…`);
+    // The emoji straddles the 700-character cut of a measure's XML.
+    const bar = `<words>${"x".repeat(699 - '<measure number="1"><words>'.length)}\u{1F3B5}${"y".repeat(50)}</words>`;
+    const prompt = describeChange(change(["a"], [bar]))!;
+    expect(prompt).toContain("…[truncated]");
+    expect(loneHalf.test(prompt)).toBe(false);
   });
 });
