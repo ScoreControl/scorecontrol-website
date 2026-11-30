@@ -17,6 +17,8 @@ Status: **draft for review** by the plugin developer and Ryan. Implemented so fa
 7. [Commit (push)](#7-commit-push)
 8. [Pull, history, and blobs](#8-pull-history-and-blobs)
 9. [Commit message suggestions](#9-commit-message-suggestions)
+   - [9a. Project settings and members](#9a-project-settings-and-members-web-app)
+   - [9b. Pull requests](#9b-pull-requests)
 10. [Error codes](#10-error-codes)
 11. [Decisions and changes from the plan](#11-decisions-and-changes-from-the-plan)
 
@@ -105,8 +107,14 @@ This is unrelated to the database table `score_metadata`, which holds musical fa
 | POST | `/api/projects/:id/members` | Add a member by username | admin (owner for admins) |
 | PATCH | `/api/projects/:id/members/:userId` | Change a member's role | admin (owner for admins) |
 | DELETE | `/api/projects/:id/members/:userId` | Remove a member, or leave | admin, or the member |
+| GET | `/api/projects/:id/pulls?status=` | List pull requests (`open` by default, or `merged`, `closed`, `all`) | viewer |
+| POST | `/api/projects/:id/pulls` | Open a pull request | editor |
+| GET | `/api/projects/:id/pulls/:number` | One pull request, with its last conflicts | viewer |
+| PATCH | `/api/projects/:id/pulls/:number` | Edit, close, or reopen | editor |
+| GET | `/api/projects/:id/pulls/:number/changes` | What the source branch changed | viewer |
+| POST | `/api/projects/:id/pulls/:number/merge` | Merge it | editor |
 
-Pull requests and merges are out of scope until the diff engine is connected.
+Pull requests are in section 9b. The plugin doesn't need them; they are for the web app.
 
 ## 4. Auth for the plugin
 
@@ -315,6 +323,57 @@ Added 2026-11-13 for the web app; the plugin doesn't need them.
 - `DELETE /api/projects/:id/members/:userId` → `204`. Members can always remove themselves.
 - Roles: admins manage editors and viewers; only the owner adds, changes, or removes admins.
 
+## 9b. Pull requests
+
+For the web app. A pull request proposes merging a **source** branch into a **target** branch of the same project. Pull requests are numbered per project (`#1`, `#2`, ...), and only one can be open per source and target pair (`409 PR_EXISTS`, with `details.number`).
+
+```
+POST /api/projects/:id/pulls
+{ "title": "Faster tempo in the coda", "description": null, "source": "edith/coda", "target": "main" }
+-> 201 { "data": { "pullRequest": {
+      "number": 3, "title": "...", "description": null, "status": "open", "source": "edith/coda", "target": "main",
+      "author": { "id": "...", "username": "edith" }, "mergeCommitHash": null, "mergedBy": null,
+      "createdAt": "...", "updatedAt": "...", "mergedAt": null, "closedAt": null, "conflicts": null } } }
+```
+
+- `PATCH` takes any of `title`, `description`, and `status` (`"closed"` or `"open"`). A merged pull request can't be changed.
+- `source` and `target` become `null` if a branch is deleted; the pull request stays.
+
+**Changes.** `GET .../pulls/:number/changes` compares the source head with the common ancestor of the two heads (the commit where the branches split):
+
+```
+{ "baseHash": "...", "headHash": "...",
+  "files": { "added": ["parts/viola.musicxml"], "removed": [], "changed": ["score.musicxml"] },
+  "score": { "basis": "structural_diff", "truncated": false, "changes": [
+    { "measure": "12", "staff": 2, "partName": "Cello", "beat": "1.0", "kind": "Note", "before": "C3 (quarter note)", "after": "D3 (quarter note)" } ] } }
+```
+
+`score.basis` is `structural_diff` when the score engine compared the two versions, `unchanged` when the score didn't change, and `unavailable` when the engine is off, slow (8 seconds), or the files aren't uncompressed MusicXML. `staff` is the 1-based part number (0 for score-level changes such as the title); `measure` is the score's own label ("12", "3b").
+
+**Merge.** `POST .../pulls/:number/merge` (no body) answers `200 { pullRequest, commit, fastForward }` or an error:
+
+1. The target already has everything in the source: `422 NO_CHANGES`.
+2. The target hasn't moved since the branches split: the target is **fast-forwarded** to the source head (`fastForward: true`, `commit` is that head). No new commit.
+3. Otherwise a **merge commit** with two parents (target head first) and the message `Merge <source> into <target> (#n)`:
+   - Files other than the score merge by path: a side that changed a file wins over one that didn't. Both changing the same file differently is a conflict (`layer: "file"`).
+   - If only one side changed the score, its score files are taken.
+   - If both changed the score and **every version has a `.mscz`** (`role: "native"`), the score engine merges them bar by bar. The merged `.mscz` becomes the merge commit's primary file, and the stale MusicXML is dropped (there is no MuseScore program on the server to export a new one). The plugin should open the `.mscz` and include a fresh MusicXML in the next commit.
+   - If both changed the score **without** `.mscz` files, the engine can only compare each side with the base: bars both sides changed are conflicts; if none overlap, the answer is `409 NEEDS_MANUAL_MERGE`, because there is no file to merge them into.
+   - With the engine off: `409 NEEDS_MANUAL_MERGE`. With the engine down or slow: `503 SERVICE_UNAVAILABLE` (try again).
+4. If either branch moves while the merge is computed: `409 STALE_PARENT` (try again).
+
+**Conflicts.** `409 MERGE_CONFLICTS` has `details.conflicts`, and the same list is stored on the pull request (`conflicts`) until the next merge attempt or a successful merge:
+
+```
+{ "key": "notation:4:33", "layer": "notation", "location": "staff 4, measure 33", "staff": "4", "measure": 33,
+  "description": "Conflicting edits in staff 4, measure 33", "base": "1 voice(s), 2 chord(s)...",
+  "ours": "1 chord(s), 1 rest(s)", "theirs": "1 chord(s), 0 rest(s)", "note": null }
+```
+
+`layer` is `notation`, `audio`, `metadata`, `part`, `style`, `automation`, `spanner`, or `file`. `note` starts as `null`; a background job asks Claude Haiku 5.5 to explain each conflict in plain language (within the daily LLM cap of the person who tried the merge) and fills it in, usually within seconds. Poll `GET .../pulls/:number` to show it. Without an API key or over the cap, notes stay `null`.
+
+To resolve conflicts, merge the target into the source branch by hand in MuseScore, commit to the source branch, and merge again.
+
 ## 10. Error codes
 
 | HTTP | Code | When | Plugin does |
@@ -331,6 +390,9 @@ Added 2026-11-13 for the web app; the plugin doesn't need them.
 | 409 | `BRANCH_ARCHIVED` | Committing to an archived branch | Choose another branch |
 | 409 | `MEMBER_EXISTS` | Adding a user who is already a member | Change their role instead |
 | 409 | `IDEMPOTENCY_CONFLICT` | Key reused with a different request | Use a new key per commit |
+| 409 | `PR_EXISTS` | An open pull request already proposes this source into this target (`details.number`) | Open that one |
+| 409 | `MERGE_CONFLICTS` | Both branches changed the same bars or files (`details.conflicts`) | Resolve in MuseScore, commit to the source, merge again |
+| 409 | `NEEDS_MANUAL_MERGE` | Both branches changed the score and it can't be merged automatically | Merge by hand in MuseScore |
 | 413 | `FILE_TOO_LARGE` | A file is over 25 MB | Show the limit |
 | 413 | `TOO_MANY_FILES` | Over 100 files in the snapshot | Show the limit |
 | 413 | `REQUEST_TOO_LARGE` | Whole request too large | Show the limit |

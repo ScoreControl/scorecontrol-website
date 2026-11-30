@@ -289,9 +289,9 @@ Notation: `||` means exactly one, `o|` zero or one, and `o{` zero or more. For e
 | `commit_files` | A commit's full snapshot: `(commit, path) → blob`. | No |
 | `branches` | Name → head commit. Unique name per project. `archived_at` hides a branch without deleting it. | Yes |
 | `tags` | Name → fixed commit. | Rarely |
-| `pull_requests` | Proposal to merge one branch into another, numbered per project. `ai_conflict_notes` caches LLM conflict explanations. | Yes |
+| `pull_requests` | Proposal to merge one branch into another, numbered per project. `ai_conflict_notes` holds the last failed merge's conflicts and Claude's note on each (contract 9b). | Yes |
 | `idempotency_keys` | Stored commit responses for retried requests (24 hours). | Insert only |
-| `jobs` | Background work queue: `kind` (`COMMIT_SUMMARY`, `SCORE_METADATA`), `payload`, `status`, `attempts`, `run_after`. Unique per `(kind, dedupe_key)`. Server-only (RLS on, no policies). | Yes |
+| `jobs` | Background work queue: `kind` (`COMMIT_SUMMARY`, `SCORE_METADATA`, `CONFLICT_NOTES`), `payload`, `status`, `attempts`, `run_after`. Unique per `(kind, dedupe_key)`. Server-only (RLS on, no policies). | Yes |
 
 Supported file formats (`FileFormat`): `MUSICXML`, `MXL` (compressed MusicXML), `MSCZ` (compressed MuseScore), `MSCX` (uncompressed MuseScore), and `OTHER` (PDFs, audio). Every format is versioned the same way; only parsing and rendering depend on the format.
 
@@ -329,7 +329,7 @@ PR reviews and comments, measure-anchored comments, forks, organizations, pendin
 | File format | `format` defaults to `MUSICXML`, the format the diff engine works on. `MXL`, `MSCZ`, `MSCX` are allowed for later MuseScore support, and `OTHER` covers PDFs and audio that are versioned but not parsed. |
 | Parsed score cache | `blobs.parsed_ast` (JSONB): a format-independent score model so the diff/merge engine doesn't re-parse files. Move it to Storage later if scores get large. |
 | Storage | `blobs.storage_path`: object path in the private Storage bucket, `{projectId}/{sha256}`. |
-| LLM output | `commits.message` is always set (AI-suggested or user-edited). `commits.ai_summary` holds the optional "what changed" summary. `pull_requests.ai_conflict_notes` (JSONB) caches conflict explanations keyed by measure and voice, so each conflict is explained once. |
+| LLM output | `commits.message` is always set (AI-suggested or user-edited). `commits.ai_summary` holds the optional "what changed" summary. `pull_requests.ai_conflict_notes` (JSONB) is `{ sourceHead, targetHead, conflicts: [...] }`: the conflicts of the last failed merge for those two heads, each with a `note` the `CONFLICT_NOTES` job fills in once. A successful merge clears it. |
 | Users | The table is `users`. Rows are created by the `on_username_created` trigger on `scorecontrol_auth.usernames` and deleted with the auth account (see below). |
 | Size limits | 25 MB per file: a `CHECK` on `blobs.size_bytes` plus the same limit on the Storage bucket. 100 files per project, enforced in the API so it's easy to change. |
 | Archived branches | `branches.archived_at`; active branches are `WHERE archived_at IS NULL`, served by the partial index `idx_branches_project_active`. |
