@@ -120,17 +120,36 @@ class Storage:
     def __init__(self):
         self.files: dict[str, bytes] = {}
         self.uploads: dict[str, bytes] = {}
+        self.statuses: dict[str, int] = {}  # path -> forced status (e.g. 403, 409, 500)
+        self.redirects: dict[str, str] = {}  # path -> Location
         storage = self
 
         class Handler(BaseHTTPRequestHandler):
+            def _forced(self) -> bool:
+                if self.path in storage.redirects:
+                    self.send_response(302)
+                    self.send_header("location", storage.redirects[self.path])
+                    self.end_headers()
+                    return True
+                if self.path in storage.statuses:
+                    self.send_response(storage.statuses[self.path])
+                    self.end_headers()
+                    return True
+                return False
+
             def do_GET(self):  # noqa: N802
+                if self._forced():
+                    return
                 data = storage.files.get(self.path)
                 self.send_response(200 if data is not None else 404)
                 self.end_headers()
                 self.wfile.write(data or b"")
 
             def do_PUT(self):  # noqa: N802
-                storage.uploads[self.path] = self.rfile.read(int(self.headers["content-length"]))
+                body = self.rfile.read(int(self.headers["content-length"]))
+                if self._forced():
+                    return
+                storage.uploads[self.path] = body
                 self.send_response(200)
                 self.end_headers()
 
@@ -193,8 +212,16 @@ def test_diff_handler_requires_the_secret_and_a_storage_host(storage):
     assert engine.post(body, secret="wrong")[0] == 404
     status, error = engine.post({"before_url": "https://example.com/a", "after_url": storage.url("/b")})
     assert status == 400 and error["error"]["code"] == "INVALID_REQUEST"
+    # A 4xx from Storage is permanent (expired link, missing object); a 5xx is worth retrying.
     status, error = engine.post({"before_url": storage.url("/missing"), "after_url": storage.url("/b")})
+    assert status == 422 and error["error"]["code"] == "STORAGE_REJECTED"
+    storage.statuses["/down"] = 503
+    status, error = engine.post({"before_url": storage.url("/down"), "after_url": storage.url("/b")})
     assert status == 502 and error["error"]["code"] == "STORAGE_UNAVAILABLE"
+    # Redirects are refused, even to the same host, so a link can't lead anywhere else.
+    storage.redirects["/elsewhere"] = "https://example.com/secret"
+    status, error = engine.post({"before_url": storage.url("/elsewhere"), "after_url": storage.url("/b")})
+    assert status == 422 and error["error"]["code"] == "STORAGE_REJECTED"
 
     status, result = engine.post(body)
     assert status == 200 and result["cost"] > 0
@@ -217,6 +244,10 @@ def test_merge_handler_uploads_a_clean_merge_and_reports_conflicts(storage, tmp_
     status, result = engine.post({**body, "theirs_url": storage.url("/clash"), "upload_url": storage.url("/upload/none")})
     assert status == 200 and not result["success"] and result["merged"] is None
     assert result["conflicts"] and "/upload/none" not in storage.uploads
+    # The upload path is fresh, so a 409 is a failure, not "already there".
+    storage.statuses["/upload/taken"] = 409
+    status, error = engine.post({**body, "upload_url": storage.url("/upload/taken")})
+    assert status == 422 and error["error"]["code"] == "STORAGE_REJECTED"
     engine.server.shutdown()
 
 
@@ -228,6 +259,38 @@ def test_handler_rejects_bad_bodies_and_turns_crashes_into_500(storage):
     status, error = engine.post({})
     assert status == 500 and error["error"]["code"] == "ENGINE_FAILED" and "exploded" in error["error"]["message"]
     engine.server.shutdown()
+
+
+def test_handler_rejects_a_negative_content_length(storage):
+    import http.client
+    engine = Engine(load("diff").handler)
+    connection = http.client.HTTPConnection("127.0.0.1", engine.server.server_port, timeout=10)
+    connection.putrequest("POST", "/")
+    connection.putheader("authorization", "Bearer test-secret")
+    connection.putheader("content-length", "-1")
+    connection.endheaders()
+    response = connection.getresponse()
+    assert response.status == 413
+    engine.server.shutdown()
+
+
+def test_outputs_have_exactly_the_websites_schema_keys(tmp_path):
+    """Mirrors engineDiffSchema and engineConflictSchema in src/lib/engine/schema.ts."""
+    before = tmp_path / "a.musicxml"
+    after = tmp_path / "b.musicxml"
+    before.write_text(musicxml(["C4"]))
+    after.write_text(musicxml(["D4"]))
+    diff = diff_files(before, after)
+    assert set(diff) == {"engine", "cost", "truncated", "changes", "audio", "metadata"} and isinstance(diff["cost"], int)
+    assert set(diff["changes"][0]) == {"measure", "staff", "beat", "kind", "before", "after"}
+
+    base = mscz(tmp_path / "base.mscz", [60])
+    merged = merge_files(base, mscz(tmp_path / "o.mscz", [61]), mscz(tmp_path / "t.mscz", [59]), tmp_path / "m.mscz")
+    assert set(merged) == {"engine", "success", "stats", "conflicts"}
+    assert all(isinstance(v, int) for v in merged["stats"].values())
+    [conflict] = merged["conflicts"]
+    assert set(conflict) == {"layer", "location", "description", "base_summary", "ours_summary", "theirs_summary", "staff_id", "measure_number", "resolution"}
+    assert isinstance(conflict["staff_id"], str) and isinstance(conflict["measure_number"], int)
 
 
 def test_no_configured_secret_means_no_access(monkeypatch):

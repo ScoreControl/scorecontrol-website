@@ -2,7 +2,11 @@
 
 Only the website calls these functions. It sends `Authorization: Bearer <ENGINE_SECRET>` and short-lived
 Storage links, so the functions never hold Storage keys. Links must point at the project's Supabase
-host (NEXT_PUBLIC_SUPABASE_URL), so a leaked secret can't turn the function into a fetcher of any URL.
+host (NEXT_PUBLIC_SUPABASE_URL) and redirects are refused, so a leaked secret can't turn the function
+into a fetcher of any URL.
+
+Storage answers map to stable codes: a 3xx or 4xx (redirect, expired link, missing object) is STORAGE_REJECTED (422, not
+worth retrying); a network error or 5xx is STORAGE_UNAVAILABLE (502, retryable).
 """
 
 from __future__ import annotations
@@ -51,6 +55,23 @@ def _allowed(url: str) -> bool:
     return target.scheme == "https" or (target.scheme == "http" and target.hostname in ("127.0.0.1", "localhost"))
 
 
+class _NoRedirects(urllib.request.HTTPRedirectHandler):
+    """Refuses every redirect: Storage links are answered directly, never sent elsewhere."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, D102
+        raise urllib.error.HTTPError(req.full_url, code, f"Redirect refused ({code})", headers, fp)
+
+
+_opener = urllib.request.build_opener(_NoRedirects)
+
+
+def _storage_error(error: Exception, what: str) -> EngineError:
+    if isinstance(error, urllib.error.HTTPError) and 300 <= error.code < 500:  # refused redirects included
+        return EngineError(422, "STORAGE_REJECTED", f"Storage refused {what}: HTTP {error.code}")
+    detail = f"HTTP {error.code}" if isinstance(error, urllib.error.HTTPError) else str(error)
+    return EngineError(502, "STORAGE_UNAVAILABLE", f"Storage unavailable for {what}: {detail}")
+
+
 def require_url(body: dict[str, Any], key: str, optional: bool = False) -> str | None:
     value = body.get(key)
     if value is None and optional:
@@ -64,10 +85,10 @@ def download(url: str, directory: Path, name: str) -> Path:
     """Saves a Storage link to `directory/name`, refusing anything over 25 MB."""
     path = directory / name
     try:
-        with urllib.request.urlopen(urllib.request.Request(url), timeout=TIMEOUT_S) as response:  # noqa: S310 (host checked)
+        with _opener.open(urllib.request.Request(url), timeout=TIMEOUT_S) as response:  # host checked, no redirects
             data = response.read(MAX_FILE_BYTES + 1)
     except (urllib.error.URLError, TimeoutError) as error:
-        raise EngineError(502, "STORAGE_UNAVAILABLE", f"Couldn't download {name}: {error}") from error
+        raise _storage_error(error, f"the download of {name}") from error
     if len(data) > MAX_FILE_BYTES:
         raise EngineError(413, "FILE_TOO_LARGE", f"{name} is over 25 MB.")
     path.write_bytes(data)
@@ -75,19 +96,18 @@ def download(url: str, directory: Path, name: str) -> Path:
 
 
 def upload(url: str, path: Path, content_type: str) -> None:
-    """PUTs a file to a Supabase signed upload link (the same request supabase-js uploadToSignedUrl sends)."""
+    """PUTs a file to a Supabase signed upload link (the same request supabase-js uploadToSignedUrl sends).
+
+    The link is for a fresh path, so any error, a 409 included, means the upload failed.
+    """
     request = urllib.request.Request(url, data=path.read_bytes(), method="PUT", headers={
         "content-type": content_type, "cache-control": "max-age=3600", "x-upsert": "false",
     })
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT_S):  # noqa: S310 (host checked)
+        with _opener.open(request, timeout=TIMEOUT_S):  # host checked, no redirects
             pass
-    except urllib.error.HTTPError as error:
-        if error.code == 409:
-            return  # already uploaded: the path is content-addressed by the caller
-        raise EngineError(502, "STORAGE_UNAVAILABLE", f"Couldn't upload the merged file: HTTP {error.code}") from error
     except (urllib.error.URLError, TimeoutError) as error:
-        raise EngineError(502, "STORAGE_UNAVAILABLE", f"Couldn't upload the merged file: {error}") from error
+        raise _storage_error(error, "the upload of the merged file") from error
 
 
 Action = Callable[[dict[str, Any], Path], dict[str, Any]]
@@ -114,8 +134,11 @@ def make_handler(action: Action) -> type[BaseHTTPRequestHandler]:
                 self._error(EngineError(404, "NOT_FOUND", "Not found."))
                 return
             try:
-                length = int(self.headers.get("content-length") or 0)
-                if length > MAX_BODY_BYTES:
+                try:
+                    length = int(self.headers.get("content-length") or 0)
+                except ValueError as error:
+                    raise EngineError(400, "INVALID_REQUEST", "Bad content-length.") from error
+                if length < 0 or length > MAX_BODY_BYTES:
                     raise EngineError(413, "INVALID_REQUEST", "Request body too large.")
                 try:
                     body = json.loads(self.rfile.read(length) or b"{}")

@@ -69,7 +69,7 @@ def diff_files(before: Path, after: Path, before_native: Path | None = None, aft
     changes = parse_changes(notation.notation_text)
     result: dict[str, Any] = {
         "engine": ENGINE_VERSION,
-        "cost": notation.notation_cost or 0,
+        "cost": int(notation.notation_cost or 0),
         "truncated": len(changes) > MAX_CHANGES,
         "changes": changes[:MAX_CHANGES],
         "audio": None,
@@ -87,15 +87,29 @@ def merge_files(base: Path, ours: Path, theirs: Path, output: Path) -> dict[str,
     from musicdiff.merge import merge_scores
 
     merged = merge_scores(base, ours, theirs, output, strategy="fail", write_on_conflict=False)
-    conflicts = []
-    for conflict in merged.conflicts:
-        item = conflict.to_dict()
-        measure = item.get("measure_number")
-        item["measure_number"] = int(measure) if isinstance(measure, (int, str)) and str(measure).isdigit() else None
-        conflicts.append({k: _clip(v) if isinstance(v, str) else v for k, v in item.items()})
     return {
         "engine": ENGINE_VERSION,
-        "success": merged.success and output.exists(),
-        "stats": merged.stats,
-        "conflicts": conflicts,
+        "success": bool(merged.success) and output.exists(),
+        "stats": {str(k): int(v) for k, v in (merged.stats or {}).items() if isinstance(v, (int, float))},
+        "conflicts": [_conflict(c.to_dict()) for c in merged.conflicts],
+    }
+
+
+def _text(value: Any) -> str | None:
+    return None if value is None else _clip(str(value))
+
+
+def _conflict(item: dict[str, Any]) -> dict[str, Any]:
+    """Exactly the keys and types of the website's engineConflictSchema, whatever musicdiff returns."""
+    measure = item.get("measure_number")
+    return {
+        "layer": _text(item.get("layer")) or "notation",
+        "location": _text(item.get("location")) or "",
+        "description": _text(item.get("description")) or "",
+        "base_summary": _text(item.get("base_summary")),
+        "ours_summary": _text(item.get("ours_summary")),
+        "theirs_summary": _text(item.get("theirs_summary")),
+        "staff_id": _text(item.get("staff_id")),
+        "measure_number": int(measure) if str(measure).isdigit() else None,
+        "resolution": _text(item.get("resolution")) or "unresolved",
     }

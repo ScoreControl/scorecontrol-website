@@ -26,7 +26,7 @@ def run(body: dict[str, Any], tmp: Path) -> dict[str, Any]:
     result["merged"] = None
     if result["success"]:
         data = output.read_bytes()
-        upload(upload_url, output, "application/vnd.musescore.mscz")
+        upload(upload_url, output, "application/x-musescore")
         result["merged"] = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
     return result
 
