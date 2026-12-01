@@ -108,8 +108,17 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-01, `feat/engine-functions` (Oliver):** Pre-PR review (five review agents) and fixes.
+    - **Second engine merge:** `nativeOf` also accepts the `.mscz` PRIMARY of an engine merge commit, so a merge whose common ancestor is one no longer falls back to `NEEDS_MANUAL_MERGE`.
+    - **Staff names:** the engine numbers staves the way music21 does (a piano is staves 1 and 2), not MusicXML parts. New `staffNames` in `musicxml.ts`; suggestions, summaries, and the changes view use it ("Piano (staff 2)"). Contract 9b updated.
+    - **Project deletion:** `deleteProjectBlobs` recurses into folders (`{projectId}/tmp/`) and stops when a round removes nothing; an engine merge discards its temp upload when it isn't used.
+    - **Unreadable scores:** the engine checks inputs first and answers `422 UNREADABLE_SCORE`; a merge then answers `NEEDS_MANUAL_MERGE` instead of an endless 503. Crashes print a trace to the function logs. Merge error messages are fixed text; the engine's raw message is only in `details.engine`.
+    - **Merge plan:** a path that is the score on one side and an ordinary file on the other is a file conflict (it could land in the tree twice). Engine `merged.size` is capped at 25 MB.
+    - **Notes jobs:** a PENDING notes job covers new heads too (it explains the set stored when it runs), so a retry with new heads doesn't queue a second one.
+    - The changes view uses the `suggest` rate limit, not `merge`. `ENGINE_URL` uses `VERCEL_URL` only on previews (not under `vercel dev`). Doc corrections.
+    - 395 Vitest and 11 pytest tests pass; lint, typecheck, and the CI-style build pass.
 - **2026-11-30, `feat/engine-functions` (Oliver):** Review fixes (five review agents).
-    - **Conflict notes survive retries:** a merge retried with the same heads keeps Claude's notes; a notes job is queued only when some are missing, and every conflict gets a note (batches of 20).
+    - **Conflict notes survive retries:** a merge retried with the same heads keeps Claude's notes; a notes job is queued only when some are missing, and every conflict is sent for a note (batches of 20).
     - **Conflicts are never lost:** file conflicts are reported even when the score can't be merged (plus a `score` entry); a failed engine merge without conflicts is a 500; conflict keys are unique (`#2`).
     - **Races:** edits and closes apply only if the status is unchanged; migration `20261130000100_open_pull_request_pair` adds a partial unique index (one open pull request per branch pair).
     - **Engine errors say why:** Storage 3xx/4xx is `STORAGE_REJECTED` (permanent), redirects are refused, a 409 upload is a failure; the client names timeouts and network errors; `last_error` and `details.engine` carry the message. Python outputs match the zod schemas key for key.
@@ -174,10 +183,12 @@ Newest first.
 - [ ] First Vercel preview: check the Python bundle size and that `/api/engine/*` answers; set `ENGINE_SECRET` (and turn on Protection Bypass for Automation for previews).
 - [ ] Apply `20261130000000_conflict_notes_job` and `20261130000100_open_pull_request_pair` to the hosted database (after `20261123000000_background_jobs`).
 - [x] Review (2026-11-30): five review agents; critical and important findings fixed.
-- [ ] Follow-ups: type `FileVersion.role`/`format` as the Prisma enums; a zod schema for stored conflicts; queue a summary for merge commits.
+- [x] Pre-PR review (2026-12-01): five review agents; critical and important findings fixed.
+- [ ] Follow-ups: type `FileVersion.role`/`format` as the Prisma enums; a zod schema for the stored conflicts wrapper (`sourceHead`, `targetHead`); queue a summary for merge commits.
 - [ ] Contract review with the plugin developer: section 9b, `.mscz` as `role: "native"`, the project file cap, and the 4.5 MB limit on Vercel.
 - [ ] Ryan: pull request list, changes, merge, and conflict-notes pages.
-- [ ] Open a PR for this branch → `main` after PR #12 merges.
+- [ ] PR for this branch: opened against `feat/llm-commit-message-suggestions` (stacked on PR #12); retarget to `main` once #12 merges.
+- [ ] Follow-ups from the 2026-12-01 review: separate Storage 4xx from outages in `signedDownloadUrl`/`moveBlob`; say why the changes view is `unavailable`; save conflict notes after each batch; check the file cap when merging an archived source branch.
 
 ## Earlier branch TODOs: `feat/llm-commit-message-suggestions`
 
@@ -210,5 +221,5 @@ Newest first.
 - [ ] Delete the merged `user-auth` and `setup` branches (ask first).
 - [ ] Archive Ryan's superseded `ui/ux-designs` branch (ask Ryan).
 - [ ] Ask Oliver to fix the flaky test in `tests/auth/supabase-sdk.test.ts:196`.
-- [ ] Enforce 100 files per project (today: 100 per commit), if the team still wants it.
+- [x] Enforce 100 files per project (done on `feat/engine-functions`: 100 paths across active branch heads).
 - [ ] Account deletion route (the users trigger already cascades projects).
