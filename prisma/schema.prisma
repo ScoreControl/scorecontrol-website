@@ -329,6 +329,49 @@ model IdempotencyKey {
   @@map("idempotency_keys")
 }
 
+/// What a background job does. See src/lib/jobs/handlers.ts.
+enum JobKind {
+  /// Write commits.ai_summary for a commit whose author didn't send one. Payload: { commitId }.
+  COMMIT_SUMMARY
+  /// Fill score_metadata for a new MusicXML blob. Payload: { blobId }.
+  SCORE_METADATA
+
+  @@map("job_kind")
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  /// Gave up after the maximum number of attempts; last_error says why.
+  FAILED
+
+  @@map("job_status")
+}
+
+/// Background work queued by a request, run right after the response and retried by the sweep route
+/// (src/lib/jobs/). Handlers must be idempotent: a job can run more than once.
+model Job {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind        JobKind
+  /// Unique per kind, so the same work is queued once (the commit id or blob id).
+  dedupeKey   String    @map("dedupe_key")
+  payload     Json      @default("{}")
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  /// When a PENDING job may next run; pushed back after each failure.
+  runAfter    DateTime  @default(now()) @map("run_after") @db.Timestamptz(3)
+  /// While RUNNING: when the claim lapses, so another runner can take over a crashed run.
+  lockedUntil DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([kind, dedupeKey])
+  @@index([status, runAfter])
+  @@map("jobs")
+}
+
 // ─── Pull requests ──────────────────────────────────────────────────────────
 
 enum PullRequestStatus {

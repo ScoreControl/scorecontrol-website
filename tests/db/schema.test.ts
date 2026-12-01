@@ -78,6 +78,7 @@ beforeAll(async () => {
   await db.transaction((tx) => tx.exec(read("supabase/migrations/20261105000000_blobs_bucket.sql")));
   await db.exec(read("prisma/migrations/20261027000100_users_sync_triggers/migration.sql"));
   await db.exec(read("prisma/migrations/20261105000000_plugin_api/migration.sql"));
+  await db.exec(read("prisma/migrations/20261123000000_background_jobs/migration.sql"));
 }, 60_000);
 afterAll(async () => { await db.close(); });
 
@@ -260,6 +261,14 @@ describe("plugin_api migration", () => {
   it("enables RLS on idempotency_keys", async () => {
     const [row] = await q<{ relrowsecurity: boolean }>("select relrowsecurity from pg_class where relname = 'idempotency_keys'");
     expect(row.relrowsecurity).toBe(true);
+  });
+
+  it("enables RLS on jobs and queues each (kind, dedupe_key) once", async () => {
+    const [row] = await q<{ relrowsecurity: boolean }>("select relrowsecurity from pg_class where relname = 'jobs'");
+    expect(row.relrowsecurity).toBe(true);
+    await q("insert into jobs (kind, dedupe_key) values ('COMMIT_SUMMARY', 'x')");
+    await expect(q("insert into jobs (kind, dedupe_key) values ('COMMIT_SUMMARY', 'x')")).rejects.toThrow(/jobs_kind_dedupe_key_key/);
+    await expect(q("insert into jobs (kind, dedupe_key, attempts) values ('COMMIT_SUMMARY', 'y', -1)")).rejects.toThrow(/jobs_attempts_check/);
   });
 
   it("creates the private 25 MB blobs bucket, idempotently", async () => {

@@ -29,6 +29,8 @@ vi.mock("@/lib/storage", () => ({
   downloadBlob: async (path: string) => state.objects.get(path)!,
   deleteProjectBlobs: async (projectId: string) => { for (const key of state.objects.keys()) if (key.startsWith(`${projectId}/`)) state.objects.delete(key); },
 }));
+// after() needs a live request scope; the job queue has its own tests (tests/jobs/).
+vi.mock("@/lib/jobs/schedule", () => ({ runJobsAfterResponse: () => {} }));
 
 import * as projectsRoute from "@/app/api/projects/route";
 import * as projectRoute from "@/app/api/projects/[id]/route";

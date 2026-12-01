@@ -13,7 +13,12 @@ export type Suggestion = { suggestion: string; summary: string | null; basis: "s
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const list = (items: string[]) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
-const fit = (text: string) => (text.length <= MAX_SUGGESTION ? text : `${text.slice(0, MAX_SUGGESTION - 1).trimEnd()}…`);
+/** text.slice(0, end) without splitting an emoji's surrogate pair (the API rejects a lone half). */
+export const cut = (text: string, end: number) => {
+  const head = text.slice(0, end);
+  return /[\uD800-\uDBFF]$/.test(head) ? head.slice(0, -1) : head;
+};
+export const fit = (text: string) => (text.length <= MAX_SUGGESTION ? text : `${cut(text, MAX_SUGGESTION - 1).trimEnd()}…`);
 
 /** A first commit: "Add Sonata in D (Violin, Piano)". */
 export function initialSuggestion(primary: FileVersion, others: FileVersion[]): Suggestion {

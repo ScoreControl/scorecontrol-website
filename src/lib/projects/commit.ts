@@ -7,6 +7,7 @@ import { apiError, notFound, staleParent } from "@/lib/api/errors";
 import { requireProjectRole } from "@/lib/api/roles";
 import { MAX_FILE_BYTES, type CommitResponse, type commitMetadataSchema } from "@/lib/api/contract";
 import { blobPath, uploadBlob } from "@/lib/storage";
+import { enqueueJob } from "@/lib/jobs/runner";
 import { branchSelect, commitsAhead, resolveCommit, summarySelect, toBranch, toCommitSummary } from "./service";
 
 // Section 7 of docs/api-contract.md: POST /api/projects/:id/commits.
@@ -122,6 +123,13 @@ export async function createCommit(userId: string, projectId: string, metadata: 
         },
         select: summarySelect,
       });
+      // Background jobs (src/lib/jobs/): the summary when the author didn't send one, and the header
+      // facts of each MusicXML file this project hasn't stored before.
+      if (!metadata.aiSummary) await enqueueJob(tx, "COMMIT_SUMMARY", commit.id, { commitId: commit.id });
+      for (const sha of new Set(files.filter((f) => f.format === "MUSICXML" && !known.has(f.sha256)).map((f) => f.sha256))) {
+        const blobId = blobIds.get(sha)!;
+        await enqueueJob(tx, "SCORE_METADATA", blobId, { blobId });
+      }
       const head = await tx.branch.update({ where: { id: branch.id }, data: { headCommitId: commit.id }, select: branchSelect });
       await tx.project.update({ where: { id: projectId }, data: { updatedAt: createdAt } });
 

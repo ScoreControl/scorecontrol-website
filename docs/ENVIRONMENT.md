@@ -11,6 +11,10 @@
 | `UPSTASH_REDIS_REST_TOKEN` | Production | Server-only secret, read/write. Set together with the URL. |
 | `AUTH_TRUSTED_IP_HEADER` | Production | Header your hosting edge overwrites with exactly one client IP (e.g. `x-real-ip`, only if guaranteed). Missing or invalid fails closed in production. |
 | `SUPABASE_SECRET_KEY` | Yes | Server-only `sb_secret_...` key from the same project, used for username lookups. Legacy JWT `service_role` keys are rejected. Never `NEXT_PUBLIC_`. |
+| `ANTHROPIC_API_KEY` | No | Server-only secret. Turns on Claude Haiku 5.5 for commit message suggestions and commit summaries. Empty means the free rule-based text. Never `NEXT_PUBLIC_`. |
+| `LLM_DAILY_USER_CAP_USD` | No | LLM spend per user per UTC day, in dollars. Default `0.05`. A malformed value means 0 (LLM off). |
+| `LLM_DAILY_GLOBAL_CAP_USD` | No | LLM spend for the whole deployment per UTC day. Default `0.50`. A malformed value means 0 (LLM off). |
+| `CRON_SECRET` | Production | Server-only secret, 32+ random characters. Authorizes the background job sweep (`/api/internal/jobs`); without it the route answers 404. |
 
 Public values are inlined at build time, so set them before building each environment. Use `localhost` or `127.0.0.1` consistently; they are different origins.
 
@@ -42,6 +46,30 @@ Keep `scorecontrol_auth` out of the Data API's exposed schemas. The RPCs live in
 ## Rate limits
 
 Per IP: login and password change 30 per 5 min, signup and username claims 5 per hour, resend and forgot-password 10 per hour each, email-link and reset verification 30 per 5 min. Per account: login and current-password checks 10 per 5 min, resend and forgot-password 3 per hour each. A global ceiling of 1,000 times each per-IP limit is checked last, and rejected requests use no quota. Production returns 503 if Redis or the trusted IP header is missing.
+
+## LLM and background jobs
+
+**LLM calls.** With `ANTHROPIC_API_KEY` set, suggestions and commit summaries come from Claude Haiku 5.5 (about $0.0004 per call). Every call reserves its worst-case cost against both daily caps first and settles to the real cost after, so the caps hold even under concurrent requests. Counters live in Upstash Redis (the same `UPSTASH_REDIS_*` as rate limiting) or in memory locally. In production without Redis, LLM calls are off. When the API rejects the key itself (HTTP 401-404, or a 400 about credit or billing), all calls pause for an hour; any other 4xx fails only that request. If Redis is unreachable, no call is made and background summaries retry later. Every LLM failure falls back to the rule-based text, so users never see an error. The exception is a programming error in the app itself: the suggestion route answers 500, which the plugin treats as advisory, and a background job retries it and records it in `last_error`.
+
+Budget sizing: with the defaults, the worst case is $0.50 a day (about 1,000 calls), so a $15 key lasts at least 30 days. Also set a monthly spend limit on the key's workspace in the Claude Console as a backstop.
+
+**Background jobs.** Commits queue jobs in the `jobs` table (commit summaries, score metadata). They start right after the commit response; anything that fails or gets cut off is retried by a cron calling `GET` or `POST /api/internal/jobs` with `Authorization: Bearer <CRON_SECRET>`. Every 5 minutes is plenty. Two ways to schedule it:
+
+- **Supabase Cron** (works with any host). Dashboard → Integrations → Cron, enable it, then run once in the SQL editor (replace the URL and secret; the secret is stored in Supabase Vault, not in the job):
+
+  ```sql
+  select vault.create_secret('<CRON_SECRET>', 'scorecontrol_cron_secret');
+  select cron.schedule('scorecontrol-jobs', '*/5 * * * *', $$
+    select net.http_post(
+      url := 'https://<app-domain>/api/internal/jobs',
+      headers := jsonb_build_object('Authorization', 'Bearer ' ||
+        (select decrypted_secret from vault.decrypted_secrets where name = 'scorecontrol_cron_secret'))
+    );
+  $$);
+  ```
+
+  `pg_net` must be enabled too (Database → Extensions). A paused free-tier project runs nothing.
+- **Vercel Cron** (only when hosting on Vercel): add `{ "crons": [{ "path": "/api/internal/jobs", "schedule": "*/5 * * * *" }] }` to `vercel.json` and set `CRON_SECRET` in the project; Vercel sends the header itself. The Hobby plan runs crons at most once a day.
 
 ## Before launch
 

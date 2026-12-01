@@ -4,7 +4,7 @@ The API the MuseScore plugin and the web app use to work with projects, branches
 
 The machine-readable version is [`src/lib/api/contract.ts`](../src/lib/api/contract.ts): zod schemas and TypeScript types for every request, response, and error code. **Change both together.** If they disagree, the code is a bug in one of them; ask before picking a side.
 
-Status: **draft for review** by the plugin developer and Ryan. Implemented so far: plugin login and `/api/auth/refresh` (section 4), bearer-token auth with role checks, and the project and branch routes (section 5), sync (section 6), and pull, history, and blobs (section 8). commits (section 7, without background parsing). and message suggestions (section 9, rule-based, plus project settings and members in section 9a; `model: "scorecontrol/rules-v1"`; no LLM yet).
+Status: **draft for review** by the plugin developer and Ryan. Implemented so far: plugin login and `/api/auth/refresh` (section 4), bearer-token auth with role checks, and the project and branch routes (section 5), sync (section 6), and pull, history, and blobs (section 8). commits (section 7, without background parsing). message suggestions (section 9: Claude Haiku 5.5 with a rule-based fallback), and project settings and members (section 9a).
 
 ## Contents
 
@@ -300,6 +300,8 @@ After writing the file into the score, the plugin updates its embedded metadata 
 - **Advisory only:** errors, timeouts (about 10 seconds), and `429` must never block committing. The plugin falls back to an empty message box, and the user can always edit the suggestion.
 - To keep `summary`, send it as `aiSummary` in the commit metadata.
 - Per-user rate limit and a daily cost cap. The provider sits behind one `suggestCommitMessage(diff)` function so it can be swapped.
+- **Implemented (2026-11-23):** `model` is `anthropic/claude-haiku-5-5` when Claude wrote the text, or `scorecontrol/rules-v1` when the server used its rules: no API key configured, the caller's or the deployment's daily cap reached, calls paused for an hour after a key or billing error, Redis unreachable or missing in production, a timeout (about 7 seconds), a refusal, or any other API error. `basis` always describes the input (`simple_diff` or `initial_commit`). Compressed files (`.mxl`, `.mscz`) always get the rules.
+- **`aiSummary` when the plugin doesn't send one:** the server writes `commits.ai_summary` in the background after the commit (Claude within the author's daily cap, otherwise the rule-based summary). It appears in commit detail within seconds, or a few minutes if a retry is needed.
 
 ## 9a. Project settings and members (web app)
 
