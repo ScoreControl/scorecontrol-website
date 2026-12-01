@@ -16,6 +16,7 @@ A user is `{ id, email, emailVerified, username }`. Every new account has a user
 | `POST /api/auth/logout` | `{}` | 204; signs out this browser/session only |
 | `POST /api/auth/resend-confirmation` | `{ "email" }` | 202 `{ data: { status: "accepted" } }` for known and unknown addresses |
 | `POST /api/auth/username` | `{ "username" }` | 200 `{ data: { user } }`; for accounts created before usernames were required, which claim one once |
+| `DELETE /api/auth/account` | `{ "confirm": "DELETE", "currentPassword"? }` | 204 and clears cookies. Deletes the account, every project it owns (with their files), and its memberships. `currentPassword` is required unless the session came from a reset link in the last 15 minutes, so Google-only accounts delete through "forgot password" first. Errors: `CURRENT_PASSWORD_REQUIRED`, `INVALID_CURRENT_PASSWORD`, 503 `ACCOUNT_DELETE_UNAVAILABLE` (nothing deleted). |
 | `POST /api/auth/forgot-password` | `{ "email" }` | 202 `{ data: { status: "accepted" } }` for known and unknown addresses |
 | `POST /api/auth/reset-password` | `{ "tokenHash", "password" }` | 200 `{ data: { status: "password_updated", otherSessionsRevoked } }`; signs this browser in |
 | `POST /api/auth/password` | `{ "password", "currentPassword"? }` | Same 200 body; requires a session |

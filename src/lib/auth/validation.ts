@@ -26,6 +26,8 @@ export const claimUsernameSchema = z.strictObject({ username: usernameSchema });
 export const logoutSchema = z.strictObject({});
 export const tokenHashSchema = z.string().regex(/^[A-Za-z0-9_-]{1,512}$/, "This link is invalid.");
 export const resetPasswordSchema = z.strictObject({ tokenHash: tokenHashSchema, password: password.min(8) });
+/** DELETE /api/auth/account. `confirm` guards against accidental calls. */
+export const deleteAccountSchema = z.strictObject({ confirm: z.literal("DELETE"), currentPassword: password.optional() });
 export const changePasswordSchema = z.strictObject({ password: password.min(8), currentPassword: password.optional() });
 
 export function validate<T extends z.ZodType>(schema: T, value: unknown): z.output<T> {

@@ -108,6 +108,7 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-01, `feat/person1-api` (Guy):** Merged `main` (PRs #12 and #13) into this branch so its PR merges cleanly; only AGENTS.md conflicted (kept both change logs and TODO lists).
 - **2026-12-01, `feat/engine-functions` (Oliver):** Pre-PR review (five review agents) and fixes.
     - **Second engine merge:** `nativeOf` also accepts the `.mscz` PRIMARY of an engine merge commit, so a merge whose common ancestor is one no longer falls back to `NEEDS_MANUAL_MERGE`.
     - **Staff names:** the engine numbers staves the way music21 does (a piano is staves 1 and 2), not MusicXML parts. New `staffNames` in `musicxml.ts`; suggestions, summaries, and the changes view use it ("Piano (staff 2)"). Contract 9b updated.
@@ -146,6 +147,7 @@ Newest first.
     - **`commits.ai_summary`:** a `COMMIT_SUMMARY` job per commit without `aiSummary` (Claude within the author's cap, else the rules).
     - **`score_metadata`:** a `SCORE_METADATA` job per new MusicXML blob (title, creators, key, meter, tempo, measures, parts). `parsed_ast` is left to the diff team.
     - Not done (needs the diff engine): `parsed_ast`, pull request routes, `ai_conflict_notes`. 349/349 tests pass.
+- **2026-11-19, `feat/person1-api` (Guy):** `GET /api/projects/lookup?owner=&slug=` for `/{username}/{slug}` pages (404 for anyone who can't see the project). Next.js 16.4.2 → 16.4.6 for five security advisories (remaining `npm audit` items are Prisma CLI dev tooling; the suggested fix downgrades Prisma, so skipped). `DELETE /api/auth/account` (cookie only, `confirm: "DELETE"` plus current password or a recent reset link; the users trigger cascades owned projects, then Storage cleanup is best effort); the password re-check is now shared with password change. 328/328 tests pass.
 - **2026-11-13, `feat/backend-basics` (Guy):** Per-user rate limits on commits and suggestions (60 per 5 min each, plus per-IP and global ceilings); `PATCH /api/projects/:id` (rename, slug fixed) and owner-only `DELETE` with best-effort Storage cleanup (`deleteProjectBlobs`); member routes in `src/lib/projects/members.ts` (admins manage editors/viewers, only the owner manages admins, anyone can leave; new error `MEMBER_EXISTS`). Contract section 9a. 324/324 tests pass.
 - **2026-11-13, `feat/plugin-api` (Guy):** Added CI (`.github/workflows/ci.yml`: prisma validate, lint, typecheck, tests, build; no secrets, placeholder env for the build) and `tests/api/http.test.ts`, which drives every project route through its real route module (auth wrapper, multipart, catch-all, base64) on PGlite with only Supabase faked. Every commit on the branch passes the suite. 318/318 tests pass.
 - **2026-11-13, `feat/plugin-api` (Guy):** Added `POST /api/projects/:id/commit-message-suggestions` (contract section 9) with a free rule-based writer (`src/lib/suggestions/`, model `scorecontrol/rules-v1`): a regex MusicXML outline (title, parts, measures) and a measure-level diff produce messages like "Edit bars 2–3 in Violin; add 1 measure". Compressed `.mxl`/`.mscz` get "Update <path>". No LLM yet (decision: free first; Claude Haiku 5.5 later behind `suggestCommitMessage`, falling back to the rules). Not done: per-user rate limit and daily cost cap (not needed until an LLM is added). 316/316 tests pass.
@@ -176,7 +178,13 @@ Newest first.
 - **2026-10-20, `user-auth` (Oliver van der Kouwe):** Supabase cookie-session auth API (signup, login, logout, me, username, password reset/change, email confirm). Added a private `scorecontrol_auth.usernames` registry with a signup trigger and service-role RPCs, Upstash rate limiting, Vitest and Playwright suites, and `docs/AUTH_API.md` and `docs/ENVIRONMENT.md`. Not merged to `main` yet.
 - **2026-10-15, `main` (Guy):** Scaffolded Next.js 16 with TypeScript, Tailwind, and ESLint. Added Supabase and Prisma 7 (pinned), the Prisma client generated on install, the Supabase CLI linked to the hosted project, the env template, Node engine versions, and README setup instructions.
 
-## Current branch TODOs: `feat/engine-functions`
+## Current branch TODOs: `feat/person1-api`
+
+- [x] Project lookup route, Next.js security upgrade, account deletion route.
+- [x] Merged `main` (PRs #12 and #13) into this branch; resolved the AGENTS.md conflicts.
+- [ ] Merge the PR for `feat/person1-api` → `main`.
+
+## Earlier branch TODOs: `feat/engine-functions`
 
 - [x] Engine functions (diff, merge), client, engine-backed suggestions and summaries.
 - [x] Pull requests: routes, merging, conflicts, `CONFLICT_NOTES` job. Project file cap.
@@ -206,7 +214,9 @@ Newest first.
 - [x] Plugin API (contract sections 5–9), CI, end-to-end route tests (merged in PR #10).
 - [x] Hosted database migrations applied (2026-11-12; `prisma migrate status` up to date).
 - [x] Rate limits on commits and suggestions; project rename and delete; member routes (contract 9a).
-- [ ] Open a PR for `feat/backend-basics` → `main`.
+- [x] Merged `feat/backend-basics` (PR #11).
+- [x] Project lookup route, Next.js security upgrade, account deletion route.
+- [ ] Open a PR for `feat/person1-api` → `main`.
 - [ ] Review `docs/api-contract.md` (including 9a) with the plugin developer and Ryan.
 - [ ] Deploy: pick a host. Vercel caps request bodies at 4.5 MB, so either host elsewhere (Render, Fly, Railway) or add direct-to-Storage signed uploads (a contract change for the plugin).
 - [ ] Production env: Upstash Redis (required in production), `SUPABASE_SECRET_KEY`, `APP_ORIGIN`, `DATABASE_URL`; add the production `/auth/confirm` URL to Supabase redirect URLs.
@@ -222,4 +232,4 @@ Newest first.
 - [ ] Archive Ryan's superseded `ui/ux-designs` branch (ask Ryan).
 - [ ] Ask Oliver to fix the flaky test in `tests/auth/supabase-sdk.test.ts:196`.
 - [x] Enforce 100 files per project (done on `feat/engine-functions`: 100 paths across active branch heads).
-- [ ] Account deletion route (the users trigger already cascades projects).
+- [x] Account deletion route (done on `feat/person1-api`).

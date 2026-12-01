@@ -55,6 +55,12 @@ export const createProjectRequestSchema = z.strictObject({
   description: z.string().trim().max(2000).optional(),
 });
 
+/** GET /api/projects/lookup?owner=<username>&slug=<slug> */
+export const lookupProjectQuerySchema = z.strictObject({
+  owner: z.string().trim().toLowerCase().min(1).max(39),
+  slug: z.string().trim().toLowerCase().min(1).max(100),
+});
+
 /** PATCH /api/projects/:id (admin+). The slug stays fixed so plugin links keep working. */
 export const updateProjectRequestSchema = z.strictObject({
   name: z.string().trim().min(1).max(100).optional(),

@@ -92,6 +92,7 @@ This is unrelated to the database table `score_metadata`, which holds musical fa
 | POST | `/api/projects` | Create a project and its empty `main` branch | user |
 | GET | `/api/projects` | My projects, each with its default branch head | user |
 | GET | `/api/projects/:id` | Project info, my role, branches | viewer |
+| GET | `/api/projects/lookup?owner=&slug=` | Same, found by username and slug | viewer |
 | GET | `/api/projects/:id/branches` | Branch names and heads | viewer |
 | POST | `/api/projects/:id/branches` | Create a branch at a commit | editor |
 | PATCH | `/api/projects/:id/branches/:name` | Archive or unarchive | admin |
@@ -163,6 +164,7 @@ The slug is generated from the name and made unique per owner (`sonata-in-d-2`, 
 
 - `GET /api/projects` → `{ "projects": [ { ...project, "head": <branch> } ] }`, where `head` is the default branch.
 - `GET /api/projects/:id` → `{ "project": ..., "branches": [ ... ] }`.
+- `GET /api/projects/lookup?owner=<username>&slug=<slug>` → the same response as `GET /api/projects/:id`. The web app uses it for `/{username}/{slug}` URLs. Unknown owners, slugs, and projects the caller can't see all return `404 NOT_FOUND`.
 - `GET /api/projects/:id/branches` → `{ "branches": [ ... ] }`. Archived branches are left out unless you pass `?includeArchived=1`.
 
 A branch is always:
