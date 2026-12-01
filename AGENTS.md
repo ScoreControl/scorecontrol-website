@@ -27,6 +27,7 @@ Keep this file current: update the change log and the branch TODOs with every ch
 | Validation | Zod 4 | |
 | Tests | Vitest 4 (unit, migrations on PGlite), Playwright 1.64 (smoke, integration) | |
 | Runtime | Node `^20.19 \|\| ^22.12 \|\| >=24` | |
+| Score engine | Python 3.12 Vercel functions in `api/engine/`, wrapping the diff team's musicdiff `new-library` (pinned commit in `requirements.txt`) | Tests with pytest (`tests/engine_py/`). No MuseScore program needed. |
 
 ## Where things live
 
@@ -42,13 +43,16 @@ Keep this file current: update the change log and the branch TODOs with every ch
 | `src/lib/supabase/` | Supabase server and proxy clients. |
 | `src/lib/llm/` | Claude Haiku 5.5: client (`ANTHROPIC_API_KEY`), daily spend caps and the one-hour pause (`budget.ts`), and `generate`, which never throws and returns a failure reason for the rule-based fallback. |
 | `src/lib/suggestions/` | Commit text: `rules.ts` (free), `llm.ts` (prompt and cleanup for Claude), `musicxml.ts` (regex outline). |
-| `src/lib/jobs/` | Postgres job queue (`runner.ts`), handlers (`commit-summary.ts`, `score-metadata.ts`), `runJobsAfterResponse` (`after()`), and the cron sweep `/api/internal/jobs`. |
+| `src/lib/jobs/` | Postgres job queue (`runner.ts`), handlers (`commit-summary.ts`, `score-metadata.ts`, `conflict-notes.ts`), `runJobsAfterResponse` (`after()`), and the cron sweep `/api/internal/jobs`. |
 | `src/lib/scores/metadata.ts` | MusicXML header facts for `score_metadata`. Not the diff engine's `parsed_ast`. |
 | `src/app/api/auth/*`, `src/app/auth/confirm` | Auth route handlers (thin re-exports of `src/lib/auth/routes.ts`). |
+| `api/engine/`, `api/_engine/` | Python score engine (Vercel functions): `POST /api/engine/diff` and `/api/engine/merge`, website-only (`ENGINE_SECRET`), Storage links in. Shared code in `_engine/` (underscore: not a function). |
+| `src/lib/engine/` | The website's engine client (`client.ts`, never throws), response schemas, and `scores.ts` (stored snapshots to engine diffs). |
+| `src/lib/pulls/` | Pull requests (contract 9b): CRUD (`service.ts`), merge base and 3-way file plan (`trees.ts`), merging (`merge.ts`), changes view (`changes.ts`), Claude conflict notes prompt (`notes.ts`), routes. |
 | `src/proxy.ts` | Refreshes sessions on page requests. It does not authorize anything. |
 | `src/generated/prisma/` | Generated Prisma client (gitignored). |
 | `docs/` | `api-contract.md`, `AUTH_API.md`, `ENVIRONMENT.md`, `DATABASE_SCHEMA.md`; meeting handouts (PDFs) in `docs/handouts/` |
-| `tests/` | `api/`, `auth/`, `db/`, `jobs/`, `llm/`, `scores/`, `suggestions/` (Vitest), `smoke/` and `integration/` (Playwright) |
+| `tests/` | `api/`, `auth/`, `db/`, `engine/`, `jobs/`, `llm/`, `pulls/`, `scores/`, `suggestions/` (Vitest), `engine_py/` (pytest), `smoke/` and `integration/` (Playwright) |
 
 ## Commands
 
@@ -86,6 +90,11 @@ Known risks and traps. Update or remove an item when it's resolved.
 - **The `jobs` migration (`20261123000000_background_jobs`) isn't on the hosted database yet.** Commits fail until `npx prisma migrate deploy` runs, because the commit transaction now inserts job rows.
 - **LLM spend:** the API key is Oliver's personal key ($15 hard cap in the Console). Keep the daily caps (`LLM_DAILY_*_CAP_USD`) at or below the defaults until the new billing system is decided. Never call the API from tests: `vitest.config.mts` blanks `ANTHROPIC_API_KEY`, and tests pass a fake `generate`.
 - **Job handlers must be idempotent.** A job can run twice (a crashed run is retried after its 2-minute claim lapses). Write with `WHERE ... IS NULL` or an upsert.
+- **The Python engine hasn't run on Vercel yet.** Checked locally on Python 3.12 (install about 200 MB, under Vercel's 250 MB limit; merges take under a second). The first preview deployment must confirm the bundle size, that `api/engine/*.py` serves next to the Next.js routes, and the `ENGINE_SECRET` call path. `npm run dev` doesn't serve Python; use `vercel dev` or leave `ENGINE_SECRET` unset.
+- **Merge commits from the engine have a `.mscz` primary and no MusicXML** (no MuseScore program on the server to export one). Diffs and suggestions touching that commit fall back to the rules until the plugin's next normal commit.
+- **Merging scores both branches changed needs a `.mscz` (`role: "native"`) in every version.** The plugin doesn't send one yet; without it, pull requests can only report overlapping bars (`NEEDS_MANUAL_MERGE` otherwise).
+- **Vercel's 4.5 MB request and response limit** applies to commits and blob downloads. The engine functions aren't affected (they read Storage links).
+- **Engine version is pinned** (`requirements.txt` and `ENGINE_VERSION` in `api/_engine/core.py`). The change parser reads musicdiff's text output format; `tests/engine_py` fails if a bump changes it.
 - **Flaky test:** `tests/auth/supabase-sdk.test.ts:196` can fail across a second boundary. Re-run before assuming a real failure.
 
 ## Git workflow
@@ -99,6 +108,28 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-01, `feat/engine-functions` (Oliver):** Pre-PR review (five review agents) and fixes.
+    - **Second engine merge:** `nativeOf` also accepts the `.mscz` PRIMARY of an engine merge commit, so a merge whose common ancestor is one no longer falls back to `NEEDS_MANUAL_MERGE`.
+    - **Staff names:** the engine numbers staves the way music21 does (a piano is staves 1 and 2), not MusicXML parts. New `staffNames` in `musicxml.ts`; suggestions, summaries, and the changes view use it ("Piano (staff 2)"). Contract 9b updated.
+    - **Project deletion:** `deleteProjectBlobs` recurses into folders (`{projectId}/tmp/`) and stops when a round removes nothing; an engine merge discards its temp upload when it isn't used.
+    - **Unreadable scores:** the engine checks inputs first and answers `422 UNREADABLE_SCORE`; a merge then answers `NEEDS_MANUAL_MERGE` instead of an endless 503. Crashes print a trace to the function logs. Merge error messages are fixed text; the engine's raw message is only in `details.engine`.
+    - **Merge plan:** a path that is the score on one side and an ordinary file on the other is a file conflict (it could land in the tree twice). Engine `merged.size` is capped at 25 MB.
+    - **Notes jobs:** a PENDING notes job covers new heads too (it explains the set stored when it runs), so a retry with new heads doesn't queue a second one.
+    - The changes view uses the `suggest` rate limit, not `merge`. `ENGINE_URL` uses `VERCEL_URL` only on previews (not under `vercel dev`). Doc corrections.
+    - 395 Vitest and 11 pytest tests pass; lint, typecheck, and the CI-style build pass.
+- **2026-11-30, `feat/engine-functions` (Oliver):** Review fixes (five review agents).
+    - **Conflict notes survive retries:** a merge retried with the same heads keeps Claude's notes; a notes job is queued only when some are missing, and every conflict is sent for a note (batches of 20).
+    - **Conflicts are never lost:** file conflicts are reported even when the score can't be merged (plus a `score` entry); a failed engine merge without conflicts is a 500; conflict keys are unique (`#2`).
+    - **Races:** edits and closes apply only if the status is unchanged; migration `20261130000100_open_pull_request_pair` adds a partial unique index (one open pull request per branch pair).
+    - **Engine errors say why:** Storage 3xx/4xx is `STORAGE_REJECTED` (permanent), redirects are refused, a 409 upload is a failure; the client names timeouts and network errors; `last_error` and `details.engine` carry the message. Python outputs match the zod schemas key for key.
+    - 387 Vitest and 10 pytest tests pass; lint, typecheck, and the CI-style build pass.
+- **2026-11-30, `feat/engine-functions` (Oliver):** The score engine and everything on top of it, on a branch from `feat/llm-commit-message-suggestions` (rebase onto `main` once PR #12 merges).
+    - **Engine:** Vercel Python functions `POST /api/engine/diff` and `/api/engine/merge` around the diff team's musicdiff `new-library` (pinned `26ee46e`): notation changes with measure, staff, and beat; audio and metadata changes for `.mscz` pairs; measure-level 3-way merge of `.mscz` files with structured conflicts. Website-only (`ENGINE_SECRET`), Storage links only on the project's Supabase host. 8 pytest tests and a CI job.
+    - **Client:** `src/lib/engine/` (zod-checked, never throws; production calls `APP_ORIGIN`, previews their own `VERCEL_URL`). Storage gained signed download and upload links and a content-addressed move.
+    - **Suggestions and summaries:** the engine decides which bars changed (`basis: "structural_diff"`, a value the contract already reserved) and replaces raw measure XML in Claude's prompt; the regex comparison is the fallback. `parsed_ast` stays empty (the engine reads files directly).
+    - **Pull requests (contract 9b):** open, list, view, edit, close, reopen; changes view; merge by fast-forward or a two-parent merge commit (files by path, scores by the engine when every version has a `.mscz`, else overlapping bars only); heads re-checked under row locks. Conflicts go to `ai_conflict_notes`; new `CONFLICT_NOTES` job (migration `20261130000000_conflict_notes_job`) has Claude explain each in plain language within the merger's cap. New errors `PR_EXISTS`, `MERGE_CONFLICTS`, `NEEDS_MANUAL_MERGE`; rate limits `pull` and `merge`.
+    - **Project file cap:** 100 distinct paths across the heads of active branches (`TOO_MANY_FILES` with `details`).
+    - Not verified on Vercel itself (no access from this machine). 379 Vitest and 8 pytest tests pass; lint, typecheck, and the CI-style build pass.
 - **2026-11-29, `feat/llm-commit-message-suggestions` (Oliver):** Pre-PR review (five review agents) and fixes.
     - **Prompt:** the rule-based draft now sits inside `<score_data>` (it quotes part names). Text cuts no longer split an emoji (`cut` in `rules.ts`), which could make the API answer 400.
     - **Pause:** only 401-404, or a 400 about credit or billing, pause the LLM for an hour. Any other 4xx fails just that request (`invalid`).
@@ -145,7 +176,21 @@ Newest first.
 - **2026-10-20, `user-auth` (Oliver van der Kouwe):** Supabase cookie-session auth API (signup, login, logout, me, username, password reset/change, email confirm). Added a private `scorecontrol_auth.usernames` registry with a signup trigger and service-role RPCs, Upstash rate limiting, Vitest and Playwright suites, and `docs/AUTH_API.md` and `docs/ENVIRONMENT.md`. Not merged to `main` yet.
 - **2026-10-15, `main` (Guy):** Scaffolded Next.js 16 with TypeScript, Tailwind, and ESLint. Added Supabase and Prisma 7 (pinned), the Prisma client generated on install, the Supabase CLI linked to the hosted project, the env template, Node engine versions, and README setup instructions.
 
-## Current branch TODOs: `feat/llm-commit-message-suggestions`
+## Current branch TODOs: `feat/engine-functions`
+
+- [x] Engine functions (diff, merge), client, engine-backed suggestions and summaries.
+- [x] Pull requests: routes, merging, conflicts, `CONFLICT_NOTES` job. Project file cap.
+- [ ] First Vercel preview: check the Python bundle size and that `/api/engine/*` answers; set `ENGINE_SECRET` (and turn on Protection Bypass for Automation for previews).
+- [ ] Apply `20261130000000_conflict_notes_job` and `20261130000100_open_pull_request_pair` to the hosted database (after `20261123000000_background_jobs`).
+- [x] Review (2026-11-30): five review agents; critical and important findings fixed.
+- [x] Pre-PR review (2026-12-01): five review agents; critical and important findings fixed.
+- [ ] Follow-ups: type `FileVersion.role`/`format` as the Prisma enums; a zod schema for the stored conflicts wrapper (`sourceHead`, `targetHead`); queue a summary for merge commits.
+- [ ] Contract review with the plugin developer: section 9b, `.mscz` as `role: "native"`, the project file cap, and the 4.5 MB limit on Vercel.
+- [ ] Ryan: pull request list, changes, merge, and conflict-notes pages.
+- [ ] PR for this branch: opened against `feat/llm-commit-message-suggestions` (stacked on PR #12); retarget to `main` once #12 merges.
+- [ ] Follow-ups from the 2026-12-01 review: separate Storage 4xx from outages in `signedDownloadUrl`/`moveBlob`; say why the changes view is `unavailable`; save conflict notes after each batch; check the file cap when merging an archived source branch.
+
+## Earlier branch TODOs: `feat/llm-commit-message-suggestions`
 
 - [x] Claude Haiku 5.5 suggestions with retries, fallback, daily caps, and pause on key errors.
 - [x] Background job queue, `ai_summary` job, `score_metadata` job, cron sweep route.
@@ -154,7 +199,7 @@ Newest first.
 - [x] Pre-PR review (2026-11-29): five review agents; critical and important findings fixed.
 - [x] Open a PR for this branch → `main` (PR #12, 2026-11-29).
 - [ ] Follow-up: delete or archive `DONE` job rows older than a few days (the sweep could do it).
-- [ ] Diff team: agree the `parsed_ast` shape and the diff/merge interface; then PR routes and `ai_conflict_notes`.
+- [x] Diff engine interface, PR routes, and `ai_conflict_notes` (done on `feat/engine-functions`, building on musicdiff `new-library`).
 
 ## Earlier branch TODOs: `feat/backend-basics`
 
@@ -176,5 +221,5 @@ Newest first.
 - [ ] Delete the merged `user-auth` and `setup` branches (ask first).
 - [ ] Archive Ryan's superseded `ui/ux-designs` branch (ask Ryan).
 - [ ] Ask Oliver to fix the flaky test in `tests/auth/supabase-sdk.test.ts:196`.
-- [ ] Enforce 100 files per project (today: 100 per commit), if the team still wants it.
+- [x] Enforce 100 files per project (done on `feat/engine-functions`: 100 paths across active branch heads).
 - [ ] Account deletion route (the users trigger already cascades projects).

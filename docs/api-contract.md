@@ -17,6 +17,8 @@ Status: **draft for review** by the plugin developer and Ryan. Implemented so fa
 7. [Commit (push)](#7-commit-push)
 8. [Pull, history, and blobs](#8-pull-history-and-blobs)
 9. [Commit message suggestions](#9-commit-message-suggestions)
+   - [9a. Project settings and members](#9a-project-settings-and-members-web-app)
+   - [9b. Pull requests](#9b-pull-requests)
 10. [Error codes](#10-error-codes)
 11. [Decisions and changes from the plan](#11-decisions-and-changes-from-the-plan)
 
@@ -105,8 +107,14 @@ This is unrelated to the database table `score_metadata`, which holds musical fa
 | POST | `/api/projects/:id/members` | Add a member by username | admin (owner for admins) |
 | PATCH | `/api/projects/:id/members/:userId` | Change a member's role | admin (owner for admins) |
 | DELETE | `/api/projects/:id/members/:userId` | Remove a member, or leave | admin, or the member |
+| GET | `/api/projects/:id/pulls?status=` | List pull requests (`open` by default, or `merged`, `closed`, `all`) | viewer |
+| POST | `/api/projects/:id/pulls` | Open a pull request | editor |
+| GET | `/api/projects/:id/pulls/:number` | One pull request, with its last conflicts | viewer |
+| PATCH | `/api/projects/:id/pulls/:number` | Edit, close, or reopen | editor |
+| GET | `/api/projects/:id/pulls/:number/changes` | What the source branch changed | viewer |
+| POST | `/api/projects/:id/pulls/:number/merge` | Merge it | editor |
 
-Pull requests and merges are out of scope until the diff engine is connected.
+Pull requests are in section 9b. The plugin doesn't need them; they are for the web app.
 
 ## 4. Auth for the plugin
 
@@ -236,7 +244,7 @@ One call serves three plugin needs: the pre-commit guard, the "refresh" button, 
 
 **Server steps, all in one transaction:**
 
-1. Check the role (editor), the limits (25 MB per file, 100 files), and hash every file.
+1. Check the role (editor), the limits (25 MB per file, 100 files per commit, and 100 distinct paths across the heads of the project's active branches once this commit lands), and hash every file.
 2. Lock the target branch row (`SELECT ... FOR UPDATE`).
 3. **No `newBranch`:** `parentHash` must equal the branch head (or both are null for the first commit). Otherwise `409 STALE_PARENT`.
 4. **With `newBranch`:** `parentHash` must be an existing commit in this project. The server creates `newBranch.name` pointing at it and commits onto the new branch. This handles both "edit an old commit, then commit" and "someone committed first". A taken name returns `409 BRANCH_EXISTS`.
@@ -296,11 +304,11 @@ After writing the file into the score, the plugin updates its embedded metadata 
             "model": "<provider/model>", "basis": "simple_diff" } }
 ```
 
-- The server compares the new primary file with the parent commit's and sends a **compact diff** to the model, never both full files. Until the diff engine is connected, that's a simple measure-level MusicXML diff (`basis: "simple_diff"`). First commits get a suggestion from the file's title and parts (`"initial_commit"`).
+- The server compares the new primary file with the parent commit's and sends a **compact diff** to the model, never both full files. When the score engine (musicdiff, `api/engine/diff`) answers within about 2.5 seconds (after the new primary is stored, so the engine can read it), it decides what changed (`basis: "structural_diff"`); otherwise a simple measure-level MusicXML diff does (`"simple_diff"`). First commits get a suggestion from the file's title and parts (`"initial_commit"`).
 - **Advisory only:** errors, timeouts (about 10 seconds), and `429` must never block committing. The plugin falls back to an empty message box, and the user can always edit the suggestion.
 - To keep `summary`, send it as `aiSummary` in the commit metadata.
 - Per-user rate limit and a daily cost cap. The provider sits behind one `suggestCommitMessage(diff)` function so it can be swapped.
-- **Implemented (2026-11-23):** `model` is `anthropic/claude-haiku-5-5` when Claude wrote the text, or `scorecontrol/rules-v1` when the server used its rules: no API key configured, the caller's or the deployment's daily cap reached, calls paused for an hour after a key or billing error, Redis unreachable or missing in production, a timeout (about 7 seconds), a refusal, or any other API error. `basis` always describes the input (`simple_diff` or `initial_commit`). Compressed files (`.mxl`, `.mscz`) always get the rules.
+- **Implemented (2026-11-23):** `model` is `anthropic/claude-haiku-5-5` when Claude wrote the text, or `scorecontrol/rules-v1` when the server used its rules: no API key configured, the caller's or the deployment's daily cap reached, calls paused for an hour after a key or billing error, Redis unreachable or missing in production, a timeout (about 7 seconds), a refusal, or any other API error. `basis` always describes the input (`structural_diff`, `simple_diff`, or `initial_commit`). Compressed files (`.mxl`, `.mscz`) always get the rules.
 - **`aiSummary` when the plugin doesn't send one:** the server writes `commits.ai_summary` in the background after the commit (Claude within the author's daily cap, otherwise the rule-based summary). It appears in commit detail within seconds, or a few minutes if a retry is needed.
 
 ## 9a. Project settings and members (web app)
@@ -314,6 +322,59 @@ Added 2026-11-13 for the web app; the plugin doesn't need them.
 - `PATCH /api/projects/:id/members/:userId` with `{ "role": "viewer" }` → `200 { "member": ... }`.
 - `DELETE /api/projects/:id/members/:userId` → `204`. Members can always remove themselves.
 - Roles: admins manage editors and viewers; only the owner adds, changes, or removes admins.
+
+## 9b. Pull requests
+
+For the web app. A pull request proposes merging a **source** branch into a **target** branch of the same project. Pull requests are numbered per project (`#1`, `#2`, ...), and only one can be open per source and target pair (`409 PR_EXISTS`, with `details.number`).
+
+```
+POST /api/projects/:id/pulls
+{ "title": "Faster tempo in the coda", "description": null, "source": "edith/coda", "target": "main" }
+-> 201 { "data": { "pullRequest": {
+      "number": 3, "title": "...", "description": null, "status": "open", "source": "edith/coda", "target": "main",
+      "author": { "id": "...", "username": "edith" }, "mergeCommitHash": null, "mergedBy": null,
+      "createdAt": "...", "updatedAt": "...", "mergedAt": null, "closedAt": null, "conflicts": null } } }
+```
+
+- `PATCH` takes any of `title`, `description`, and `status` (`"closed"` or `"open"`). A merged pull request can't be changed.
+- `source` and `target` become `null` if a branch is deleted; the pull request stays.
+
+**Changes.** `GET .../pulls/:number/changes` compares the source head with the common ancestor of the two heads (the commit where the branches split):
+
+```
+{ "baseHash": "...", "headHash": "...",
+  "files": { "added": ["parts/viola.musicxml"], "removed": [], "changed": ["score.musicxml"] },
+  "score": { "basis": "structural_diff", "truncated": false, "changes": [
+    { "measure": "12", "staff": 2, "partName": "Cello", "beat": "1.0", "kind": "Note", "before": "C3 (quarter note)", "after": "D3 (quarter note)" } ] } }
+```
+
+`score.basis` is `structural_diff` when the score engine compared the two versions; `unchanged` when the primary score file didn't change (or the source head has none); and `unavailable` when the engine is off, fails, or is slow (8 seconds), when the branches share no history, or when the files aren't uncompressed MusicXML. `staff` is the 1-based staff number in score order, counting each staff of a multi-staff part separately (a piano is staves 1 and 2, so the next part is staff 3); 0 is score-level (such as the title). `partName` names the staff's part ("Violin", "Piano (staff 2)"), or is `null` when unknown. `measure` is the score's own label ("12", "3b"). Uses the `suggest` rate limit.
+
+**Merge.** `POST .../pulls/:number/merge` (no body) answers `200 { pullRequest, commit, fastForward }` or an error:
+
+1. The target already has everything in the source: `422 NO_CHANGES`.
+2. The target hasn't moved since the branches split: the target is **fast-forwarded** to the source head (`fastForward: true`, `commit` is that head). No new commit.
+3. Otherwise a **merge commit** with two parents (target head first) and the message `Merge <source> into <target> (#n)`:
+   - Files other than the score merge by path: a side that changed a file wins over one that didn't. Both changing the same file differently is a conflict (`layer: "file"`).
+   - If only one side changed the score, its score files are taken.
+   - If both changed the score and **every version has a `.mscz`** (`role: "native"`), the score engine merges them bar by bar. The merged `.mscz` becomes the merge commit's primary file, and the stale MusicXML is dropped (there is no MuseScore program on the server to export a new one). The plugin should open the `.mscz` and include a fresh MusicXML in the next commit.
+   - If both changed the score **without** `.mscz` files, the engine can only compare each side with the base: bars both sides changed are conflicts; if none overlap, the answer is `409 NEEDS_MANUAL_MERGE`, because there is no file to merge them into.
+   - With the engine off, or when a version's file can't be read as a score: `409 NEEDS_MANUAL_MERGE`. With the engine or Storage down or slow: `503 SERVICE_UNAVAILABLE` (try again). If the engine rejects the request (an expired or missing Storage link included) or answers unexpectedly: `500 INTERNAL_ERROR`. The `message` is fixed text for people; the engine's own message, when there is one, is in `details.engine` (for developers, not for display).
+   - If other files also conflict while the score can't be merged automatically, the answer is `409 MERGE_CONFLICTS` with the file conflicts plus one `key: "score"` entry explaining why the score needs a manual merge.
+   - Branches with no shared history, or a merge that would leave no score file, also answer `409 NEEDS_MANUAL_MERGE`.
+4. If either branch moves while the merge is computed: `409 STALE_PARENT` (try again).
+
+**Conflicts.** `409 MERGE_CONFLICTS` has `details.conflicts` (up to 100), and the same list is stored on the pull request (`conflicts`). It is replaced by the next attempt that finds conflicts (notes already written for the same two branch heads are kept) and cleared by a successful merge; an attempt that fails another way leaves it in place:
+
+```
+{ "key": "notation:4:33", "layer": "notation", "location": "staff 4, measure 33", "staff": "4", "measure": 33,
+  "description": "Conflicting edits in staff 4, measure 33", "base": "1 voice(s), 2 chord(s)...",
+  "ours": "1 chord(s), 1 rest(s)", "theirs": "1 chord(s), 0 rest(s)", "note": null }
+```
+
+`layer` is `notation`, `audio`, `metadata`, `part`, `style`, `automation`, `spanner`, or `file`. Keys are unique within the list: several conflicts in one bar get `#2`, `#3` suffixes. `note` starts as `null`; a background job asks Claude Haiku 5.5 to explain each conflict in plain language, 20 per call (within the daily LLM cap of the person whose merge attempt queued the job), and fills it in, usually within seconds. Poll `GET .../pulls/:number` to show it. Without an API key or over the cap, notes stay `null`.
+
+To resolve conflicts, merge the target into the source branch by hand in MuseScore, commit to the source branch, and merge again.
 
 ## 10. Error codes
 
@@ -331,8 +392,11 @@ Added 2026-11-13 for the web app; the plugin doesn't need them.
 | 409 | `BRANCH_ARCHIVED` | Committing to an archived branch | Choose another branch |
 | 409 | `MEMBER_EXISTS` | Adding a user who is already a member | Change their role instead |
 | 409 | `IDEMPOTENCY_CONFLICT` | Key reused with a different request | Use a new key per commit |
+| 409 | `PR_EXISTS` | An open pull request already proposes this source into this target (`details.number`) | Open that one |
+| 409 | `MERGE_CONFLICTS` | Both branches changed the same bars or files (`details.conflicts`) | Resolve in MuseScore, commit to the source, merge again |
+| 409 | `NEEDS_MANUAL_MERGE` | Both branches changed the score and it can't be merged automatically (engine off, no `.mscz`, unreadable files), the branches share no history, or the merge would leave no score | Merge by hand in MuseScore |
 | 413 | `FILE_TOO_LARGE` | A file is over 25 MB | Show the limit |
-| 413 | `TOO_MANY_FILES` | Over 100 files in the snapshot | Show the limit |
+| 413 | `TOO_MANY_FILES` | Over 100 files in the snapshot, or over 100 distinct paths across the project's active branches (`details.limit`, `details.count`) | Show the limit; archiving an old branch frees its paths |
 | 413 | `REQUEST_TOO_LARGE` | Whole request too large | Show the limit |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` | Wrong `Content-Type` | Fix the request |
 | 422 | `NO_CHANGES` | Snapshot identical to the parent | Nothing to commit |
@@ -366,5 +430,10 @@ Additions to the plan, for review:
 Still open (from the plan's risks):
 
 - **Detecting local changes:** re-exported MusicXML can differ byte for byte with no musical change. The server returns `NO_CHANGES` only for identical bytes. Should the plugin use MuseScore's modified flag, or should the server normalize MusicXML before hashing?
-- **Where parsing happens:** server-side in the background (proposed), or the plugin sends a parsed form. Confirm with the diff team.
-- **Large uploads:** if files near 25 MB hit the host's request body limit, switch to a two-step upload (check missing hashes, upload straight to Storage, commit by reference). Only the commit request body would change.
+- **Where parsing happens:** decided (2026-11-30): nowhere ahead of time. The score engine (musicdiff `new-library`, `api/engine/`) reads the stored files when it diffs or merges, so `parsed_ast` stays empty and the plugin sends plain files.
+- **Large uploads:** if files near 25 MB hit the host's request body limit, switch to a two-step upload (check missing hashes, upload straight to Storage, commit by reference). Only the commit request body would change. On Vercel the limit is 4.5 MB per request and response, so today commits and blob downloads over about 4.5 MB fail there.
+
+Optional plugin improvements (for the contract review; nothing on the server depends on them):
+
+- **Send the `.mscz` with every commit** as a `role: "native"`, `format: "MSCZ"` file next to the MusicXML. With it, pull requests can merge scores both branches changed (section 9b); without it, they can only report overlapping bars. The plugin's commit export is still a TODO, so this is a small addition there.
+- **Two-step uploads and download links** (above), if large scores need to work on Vercel.

@@ -16,11 +16,10 @@ export type ReadBytes = (storagePath: string) => Promise<Uint8Array | undefined>
  */
 export async function parentSnapshot(db: Db, commitId: string, skipBytesIfSha: string | null, read: ReadBytes): Promise<Snapshot> {
   const rows = await db.commitFile.findMany({
-    where: { commitId }, select: { path: true, role: true, blob: { select: { sha256: true, storagePath: true } } },
+    where: { commitId }, select: { path: true, role: true, blob: { select: { sha256: true, storagePath: true, format: true } } },
   });
-  const files: FileVersion[] = rows.map((f) => ({ path: f.path, sha256: f.blob.sha256 }));
-  const primaryRow = rows.find((f) => f.role === "PRIMARY") ?? rows[0];
-  const primary: FileVersion = { path: primaryRow.path, sha256: primaryRow.blob.sha256 };
-  if (primary.sha256 !== skipBytesIfSha) primary.bytes = await read(primaryRow.blob.storagePath);
+  const files: FileVersion[] = rows.map((f) => ({ path: f.path, sha256: f.blob.sha256, storagePath: f.blob.storagePath, role: f.role, format: f.blob.format }));
+  const primary = files.find((f) => f.role === "PRIMARY") ?? files[0];
+  if (primary.sha256 !== skipBytesIfSha) primary.bytes = await read(primary.storagePath!);
   return { primary, files };
 }

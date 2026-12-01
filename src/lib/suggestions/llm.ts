@@ -1,11 +1,15 @@
 import * as z from "zod";
-import { readMusicXml, type ScoreOutline } from "./musicxml";
-import { cut, fit, type FileVersion, type Suggestion } from "./rules";
+import { readMusicXml, staffNames, type ScoreOutline } from "./musicxml";
+import { fit, type FileVersion, type Suggestion } from "./rules";
+import { cut, quoteData as quote } from "./text";
+import { engineLines } from "./engine";
+import type { EngineChange } from "@/lib/engine/schema";
 import type { Generate, LlmResult } from "@/lib/llm/generate";
 
 /**
  * Claude's version of a commit message and summary. The model sees a compact description of the change
- * (outline, changed measures' XML, the rule-based draft), never both full files (contract section 9).
+ * (outline, the score engine's changes or else the changed measures' XML, the rule-based draft), never
+ * both full files (contract section 9).
  * Everything taken from the user's files sits inside <score_data> and is treated as data.
  */
 
@@ -18,13 +22,15 @@ export type ChangeInput = {
   draft: Suggestion;
   /** The author's own message, when describing a commit that already exists. */
   message?: string;
+  /** The score engine's changes, when it answered; preferred over the regex measure comparison. */
+  engine?: { changes: EngineChange[]; truncated: boolean };
 };
 export type Written = { suggestion: string; summary: string | null };
 
 export const SYSTEM_PROMPT = `You write commit messages for ScoreControl, version control for sheet music. Musicians read them in a project's history.
 
 Return two fields:
-- message: one line in the imperative mood ("Add", "Fix", "Rewrite"), at most 72 characters, no trailing period, no quotes. Name what changed musically (notes, rhythm, dynamics, articulations, lyrics, tempo, key, parts, form) when the measure XML shows it; otherwise name the bars and parts.
+- message: one line in the imperative mood ("Add", "Fix", "Rewrite"), at most 72 characters, no trailing period, no quotes. Name what changed musically (notes, rhythm, dynamics, articulations, lyrics, tempo, key, parts, form) when the changes or measure XML show it; otherwise name the bars and parts.
 - summary: one to three plain sentences for musicians on what changed and where. Use bar numbers and part names. Mention other files only if they changed.
 
 Never mention XML, tags, or file formats unless only non-score files changed. Do not invent changes the data doesn't show.
@@ -36,8 +42,6 @@ export const writtenSchema = z.object({ message: z.string(), summary: z.string()
 const MAX_MEASURE_CHARS = 700;
 const MAX_MEASURES_CHARS = 6000;
 
-/** Keeps user text from closing the data block early. */
-const quote = (text: string) => text.replace(/<\/?score_data/gi, (tag) => tag.replace("<", "&lt;"));
 function compact(xml: string | undefined) {
   if (xml === undefined) return "(absent)";
   const text = xml.replace(/>\s+</g, "><").replace(/\s+/g, " ").trim();
@@ -67,7 +71,7 @@ function changedMeasures(old: ScoreOutline, now: ScoreOutline): string[] {
 }
 
 /** The user-turn prompt for a change, or null when the model would have nothing to add to the draft. */
-export function describeChange({ before, after, draft, message }: ChangeInput): string | null {
+export function describeChange({ before, after, draft, message, engine }: ChangeInput): string | null {
   const now = after.primary.bytes && readMusicXml(after.primary.bytes);
   if (!now) return null;
   const old = before?.primary.bytes ? readMusicXml(before.primary.bytes) : null;
@@ -81,7 +85,10 @@ export function describeChange({ before, after, draft, message }: ChangeInput): 
     `All files: ${after.files.map((f) => f.path).join(", ")}`,
   ];
   if (message) data.push(`Author's message: ${message}`);
-  if (old) {
+  if (engine) {
+    const lines = engineLines(engine.changes, staffNames(now), MAX_MEASURES_CHARS, engine.truncated);
+    data.push("", lines.length ? "Changes (from the score comparison engine):" : "No notation changes.", ...lines);
+  } else if (old) {
     const measures = changedMeasures(old, now);
     data.push("", measures.length ? "Changed measures:" : "No measure contents changed.", ...measures);
   } else if (before && before.primary.sha256 !== after.primary.sha256) {

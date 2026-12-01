@@ -8,9 +8,9 @@ export default defineConfig({
   } },
   test: {
     environment: "node",
-    include: ["tests/auth/**/*.test.ts", "tests/db/**/*.test.ts", "tests/api/**/*.test.ts", "tests/suggestions/**/*.test.ts", "tests/llm/**/*.test.ts", "tests/jobs/**/*.test.ts", "tests/scores/**/*.test.ts"],
+    include: ["tests/auth/**/*.test.ts", "tests/db/**/*.test.ts", "tests/api/**/*.test.ts", "tests/suggestions/**/*.test.ts", "tests/llm/**/*.test.ts", "tests/jobs/**/*.test.ts", "tests/scores/**/*.test.ts", "tests/engine/**/*.test.ts", "tests/pulls/**/*.test.ts"],
     clearMocks: true,
-    // Tests never call the real Claude API, even when a developer's shell has a key.
-    env: { ANTHROPIC_API_KEY: "" },
+    // Tests never call the real Claude API or engine, even when a developer's shell has the keys.
+    env: { ANTHROPIC_API_KEY: "", ENGINE_SECRET: "" },
   },
 });

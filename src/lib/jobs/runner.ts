@@ -23,7 +23,12 @@ export type JobHandlers = Record<JobKind, JobHandler>;
 export type RunSummary = { done: number; retrying: number; failed: number };
 
 /** Each kind's payload. The handler parses it again with the matching zod schema. */
-export type JobPayloads = { COMMIT_SUMMARY: { commitId: string }; SCORE_METADATA: { blobId: string } };
+export type JobPayloads = {
+  COMMIT_SUMMARY: { commitId: string };
+  SCORE_METADATA: { blobId: string };
+  /** `userId` is whose daily LLM cap pays for the notes: the person who tried the merge. */
+  CONFLICT_NOTES: { pullRequestId: string; userId: string };
+};
 
 type Claimed = { id: string; kind: JobKind; payload: Prisma.JsonValue; attempts: number };
 

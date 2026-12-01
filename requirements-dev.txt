@@ -1,0 +1,2 @@
+# Test-only Python dependencies (CI and local runs of tests/engine_py). Not deployed.
+pytest==9.2.0
