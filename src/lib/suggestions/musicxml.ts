@@ -1,6 +1,7 @@
 /**
  * Minimal MusicXML reading for commit suggestions: title, part names, and each part's measures as raw
- * text. Regex-based on purpose (a "simple_diff"); the real diff engine replaces it later. Only
+ * text. Regex-based on purpose (a "simple_diff"): the fallback when the score engine (src/lib/engine/) is
+ * off or doesn't answer. Only
  * uncompressed MusicXML is readable; .mxl/.mscz are zip files and return null.
  */
 
@@ -34,6 +35,21 @@ export function readMusicXml(bytes: Uint8Array): ScoreOutline | null {
     if (!parts.has(match[1])) parts.set(match[1], match[1]);
   }
   return { title: firstTag(xml, "work-title") ?? firstTag(xml, "movement-title"), parts, measures };
+}
+
+/**
+ * One name per staff, in score order, the way the score engine (music21) numbers staves: a part with
+ * `<staves>2</staves>` (piano) counts as two, "Piano (staff 1)" and "Piano (staff 2)". Index i is the
+ * engine's staff i + 1.
+ */
+export function staffNames(outline: ScoreOutline): string[] {
+  return [...outline.parts].flatMap(([id, name]) => {
+    let staves = 1;
+    for (const measure of outline.measures.get(id)?.values() ?? []) {
+      for (const m of measure.matchAll(/<staves>\s*(\d+)\s*<\/staves>/g)) staves = Math.max(staves, Number(m[1]));
+    }
+    return staves === 1 ? [name] : Array.from({ length: staves }, (_, i) => `${name} (staff ${i + 1})`);
+  });
 }
 
 /** [3, 4, 5, 9] -> "3–5, 9". Non-numeric measure numbers are listed as they are. */

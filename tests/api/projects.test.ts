@@ -333,6 +333,28 @@ describe("POST /api/projects/:id/commits", () => {
     return p.id;
   }
 
+  it("caps a project at 100 distinct files across active branch heads", async () => {
+    const id = await project();
+    const many = (prefix: string, n: number) => ({
+      files: Array.from({ length: n }, (_, i) => ({ field: `f${i}`, path: `${prefix}${i}.musicxml`, role: i === 0 ? "primary" : "attachment" })),
+      parts: Object.fromEntries(Array.from({ length: n }, (_, i) => [`f${i}`, file(`<${prefix}${i}/>`)])),
+    });
+    const sixty = many("a", 60);
+    const c1 = await commit(editor, id, meta({ files: sixty.files }), sixty.parts);
+    // A fork starts at main's head, so main's 60 paths count once; 40 new ones fit, 41 don't.
+    const plus40 = many("b", 40);
+    const fork = await commit(editor, id, meta({ parentHash: c1.commit.hash, newBranch: { name: "fork" }, files: [...sixty.files.slice(0, 1), ...plus40.files.slice(1), { field: "x", path: "b0.musicxml", role: "attachment" }] }),
+      { ...plus40.parts, f0: sixty.parts.f0, x: file("<b0/>") });
+    expect(fork.branch).toMatchObject({ name: "fork", created: true });
+    const plus41 = many("c", 41);
+    const error = await commit(editor, id, meta({ parentHash: c1.commit.hash, newBranch: { name: "fork2" }, files: plus41.files }), plus41.parts).catch((e) => e);
+    expect(error).toMatchObject({ status: 413, code: "TOO_MANY_FILES", details: { limit: 100 } });
+    // Archiving the fork frees its 40 paths: main's 60 plus 40 new ones is exactly the limit.
+    await projects.setBranchArchived(owner, id, "fork", true, db);
+    const other40 = many("c", 40);
+    expect((await commit(editor, id, meta({ parentHash: c1.commit.hash, newBranch: { name: "fork2" }, files: other40.files }), other40.parts)).branch.name).toBe("fork2");
+  });
+
   it("creates the first commit, uploads new bytes once, and moves the branch head", async () => {
     const id = await project();
     const upload = vi.fn(async () => {});
@@ -430,7 +452,7 @@ describe("POST /api/projects/:id/commit-message-suggestions", () => {
     await member(project.id, editor, "EDITOR");
     await member(project.id, viewer, "VIEWER");
     const v1 = xml(["a", "b", "c"]);
-    const first = await suggestCommitMessage(editor, project.id, suggestionMetadataSchema.parse({ branch: "main", parentHash: null, files }), new Map([["f0", { bytes: v1, contentType: "" }]]), db);
+    const first = await suggestCommitMessage(editor, project.id, suggestionMetadataSchema.parse({ branch: "main", parentHash: null, files }), new Map([["f0", { bytes: v1, contentType: "" }]]), { db });
     expect(suggestionResponseSchema.parse(first)).toEqual(first);
     expect(first).toMatchObject({ suggestion: "Add Sonata (Violin)", basis: "initial_commit", model: "scorecontrol/rules-v1" });
 
@@ -438,12 +460,12 @@ describe("POST /api/projects/:id/commit-message-suggestions", () => {
       new Map([["f0", { bytes: v1, contentType: "" }]]), null, db, vi.fn(async () => {}));
     const download = vi.fn(async () => v1);
     const next = await suggestCommitMessage(editor, project.id, suggestionMetadataSchema.parse({ branch: "main", parentHash: c1.commit.hash, files }),
-      new Map([["f0", { bytes: xml(["a", "B", "c", "d"]), contentType: "" }]]), db, download);
+      new Map([["f0", { bytes: xml(["a", "B", "c", "d"]), contentType: "" }]]), { db, download });
     expect(next).toMatchObject({ suggestion: "Edit bars 2, 4 in Violin; add 1 measure", basis: "simple_diff" });
     expect(download).toHaveBeenCalledOnce();
 
     expect(await failure(suggestCommitMessage(viewer, project.id, suggestionMetadataSchema.parse({ branch: "main", parentHash: null, files }),
-      new Map([["f0", { bytes: v1, contentType: "" }]]), db))).toBe("403 FORBIDDEN");
+      new Map([["f0", { bytes: v1, contentType: "" }]]), { db }))).toBe("403 FORBIDDEN");
   });
 });
 

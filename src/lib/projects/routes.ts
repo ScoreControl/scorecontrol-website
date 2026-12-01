@@ -9,6 +9,7 @@ import { branchNameSchema, createBranchRequestSchema, blobQuerySchema, commitMet
 import * as service from "./service";
 import { createCommit, type UploadedFile } from "./commit";
 import { suggestCommitMessage } from "./suggest";
+import { runJobsAfterResponse } from "@/lib/jobs/schedule";
 import * as members from "./members";
 
 // Route handlers for section 5 of docs/api-contract.md. Role checks live in the service.
@@ -158,7 +159,10 @@ export const handleCreateCommit = (request: NextRequest, { params }: Ctx<{ id: s
     }
     await enforceSubjectLimit("commit", caller.id);
     const { metadata, parts } = await readFilesForm(request, commitMetadataSchema);
-    return apiJson(await createCommit(caller.id, id, metadata, parts, key), 201);
+    const result = await createCommit(caller.id, id, metadata, parts, key);
+    // The commit queued its summary job; start the queue once the response is out.
+    runJobsAfterResponse();
+    return apiJson(result, 201);
   });
 
 /** POST /api/projects/:id/commit-message-suggestions: the same multipart body as a commit, minus the message. */

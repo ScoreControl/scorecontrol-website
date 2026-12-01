@@ -38,16 +38,77 @@ export async function uploadBlob(storagePath: string, bytes: Uint8Array, content
   if (error && !/exists|duplicate/i.test(error.message)) throw unavailable();
 }
 
+/** How long the engine's download and upload links stay valid. The engine finishes well within this. */
+const LINK_SECONDS = 5 * 60;
+
+/** A short-lived download link, for the engine functions (they never get Storage keys). */
+export async function signedDownloadUrl(storagePath: string): Promise<string> {
+  const { data, error } = await storageClient().storage.from(BLOBS_BUCKET).createSignedUrl(storagePath, LINK_SECONDS);
+  if (error || !data?.signedUrl) throw unavailable();
+  return data.signedUrl;
+}
+
+/** A one-time upload link for `storagePath`, for the engine's merged file. */
+export async function signedUploadUrl(storagePath: string): Promise<string> {
+  const { data, error } = await storageClient().storage.from(BLOBS_BUCKET).createSignedUploadUrl(storagePath);
+  if (error || !data?.signedUrl) throw unavailable();
+  return data.signedUrl;
+}
+
+/**
+ * Moves an object to its content-addressed path. If the destination already exists it holds the same
+ * bytes, so the source is just removed.
+ */
+export async function moveBlob(from: string, to: string): Promise<void> {
+  const bucket = storageClient().storage.from(BLOBS_BUCKET);
+  const { error } = await bucket.move(from, to);
+  if (!error) return;
+  if (!/exists|duplicate/i.test(error.message)) throw unavailable();
+  await bucket.remove([from]);
+}
+
+/** Best effort: removes objects such as an unused merge upload. Errors are ignored (only storage cost). */
+export async function removeObjects(paths: string[]): Promise<void> {
+  if (!paths.length) return;
+  await storageClient().storage.from(BLOBS_BUCKET).remove(paths).catch(() => undefined);
+}
+
+/** The minimal bucket surface deleteProjectBlobs needs; exported for tests. */
+export type ListingBucket = {
+  list(prefix: string, options: { limit: number }): Promise<{ data: { name: string; id: string | null }[] | null; error: unknown }>;
+  remove(paths: string[]): Promise<{ error: unknown }>;
+};
+
+/**
+ * Removes every object under `prefix`, including folders such as `{projectId}/tmp/` (listed with a null
+ * id). Returns how many objects it removed. Stops on an error or when a round removes nothing, so a
+ * folder it can't empty never loops.
+ */
+export async function removeTree(bucket: ListingBucket, prefix: string, depth = 0): Promise<number> {
+  let removed = 0;
+  for (let round = 0; round < 1000; round++) {
+    const { data, error } = await bucket.list(prefix, { limit: 100 });
+    if (error || !data?.length) return removed;
+    const files = data.filter((entry) => entry.id !== null).map((entry) => `${prefix}/${entry.name}`);
+    let progress = 0;
+    if (depth < 3) {
+      for (const folder of data.filter((entry) => entry.id === null)) progress += await removeTree(bucket, `${prefix}/${folder.name}`, depth + 1);
+    }
+    if (files.length) {
+      const { error: removeError } = await bucket.remove(files);
+      if (removeError) return removed + progress;
+      progress += files.length;
+    }
+    removed += progress;
+    if (!progress) return removed;
+  }
+  return removed;
+}
+
 /**
  * Removes every object under `{projectId}/` after the project's rows are deleted. Best effort:
  * leftover objects are unreachable (no rows point at them) and only cost storage.
  */
 export async function deleteProjectBlobs(projectId: string): Promise<void> {
-  const bucket = storageClient().storage.from(BLOBS_BUCKET);
-  for (let round = 0; round < 1000; round++) {
-    const { data, error } = await bucket.list(projectId, { limit: 100 });
-    if (error || !data?.length) return;
-    const { error: removeError } = await bucket.remove(data.map((object) => `${projectId}/${object.name}`));
-    if (removeError) return;
-  }
+  await removeTree(storageClient().storage.from(BLOBS_BUCKET) as unknown as ListingBucket, projectId);
 }

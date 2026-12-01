@@ -1,4 +1,9 @@
-import { diffScores, ranges, readMusicXml, type ScoreChange } from "./musicxml";
+import { diffScores, ranges, readMusicXml, staffNames, type ScoreChange } from "./musicxml";
+import { editedFromEngine } from "./engine";
+import { cut } from "./text";
+import type { EngineChange } from "@/lib/engine/schema";
+
+export { cut };
 
 /**
  * The free, rule-based commit message writer: builds a message from what changed, with no AI call.
@@ -8,12 +13,13 @@ import { diffScores, ranges, readMusicXml, type ScoreChange } from "./musicxml";
 export const RULES_MODEL = "scorecontrol/rules-v1";
 const MAX_SUGGESTION = 72;
 
-export type FileVersion = { path: string; sha256: string; bytes?: Uint8Array };
-export type Suggestion = { suggestion: string; summary: string | null; basis: "simple_diff" | "initial_commit" };
+/** A file in a snapshot. Stored files also carry where and what they are, for the score engine. */
+export type FileVersion = { path: string; sha256: string; bytes?: Uint8Array; storagePath?: string; role?: string; format?: string };
+export type Suggestion = { suggestion: string; summary: string | null; basis: "structural_diff" | "simple_diff" | "initial_commit" };
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const list = (items: string[]) => items.length <= 2 ? items.join(" and ") : `${items.slice(0, -1).join(", ")}, and ${items.at(-1)}`;
-const fit = (text: string) => (text.length <= MAX_SUGGESTION ? text : `${text.slice(0, MAX_SUGGESTION - 1).trimEnd()}…`);
+export const fit = (text: string) => (text.length <= MAX_SUGGESTION ? text : `${cut(text, MAX_SUGGESTION - 1).trimEnd()}…`);
 
 /** A first commit: "Add Sonata in D (Violin, Piano)". */
 export function initialSuggestion(primary: FileVersion, others: FileVersion[]): Suggestion {
@@ -44,8 +50,13 @@ function scorePhrases(change: ScoreChange): string[] {
   return phrases;
 }
 
-/** Compares a snapshot with its parent's. Files are matched by path; bytes are needed only for primaries. */
-export function diffSuggestion(before: { primary: FileVersion; files: FileVersion[] }, after: { primary: FileVersion; files: FileVersion[] }): Suggestion {
+/**
+ * Compares a snapshot with its parent's. Files are matched by path; bytes are needed only for primaries.
+ * With the score engine's changes, they decide which bars changed in which part ("structural_diff");
+ * the regex outline still supplies the title, added and removed parts, and the measure count.
+ */
+export function diffSuggestion(before: { primary: FileVersion; files: FileVersion[] }, after: { primary: FileVersion; files: FileVersion[] },
+  engine?: EngineChange[]): Suggestion {
   const phrases: string[] = [];
   const details: string[] = [];
 
@@ -54,6 +65,7 @@ export function diffSuggestion(before: { primary: FileVersion; files: FileVersio
     const now = after.primary.bytes && readMusicXml(after.primary.bytes);
     if (old && now) {
       const change = diffScores(old, now);
+      if (engine) change.edited = editedFromEngine(engine, staffNames(now));
       const score = scorePhrases(change);
       phrases.push(...(score.length ? score : [`Update ${after.primary.path} formatting`]));
       for (const e of change.edited) details.push(`${e.name}: bars ${ranges(e.measures)}.`);
@@ -78,5 +90,5 @@ export function diffSuggestion(before: { primary: FileVersion; files: FileVersio
   if (before.primary.path !== after.primary.path) details.push(`Primary score is now ${after.primary.path}.`);
 
   const text = phrases.length ? phrases.join("; ") : "Update score";
-  return { suggestion: fit(text[0].toUpperCase() + text.slice(1)), summary: details.join(" ") || null, basis: "simple_diff" };
+  return { suggestion: fit(text[0].toUpperCase() + text.slice(1)), summary: details.join(" ") || null, basis: engine ? "structural_diff" : "simple_diff" };
 }

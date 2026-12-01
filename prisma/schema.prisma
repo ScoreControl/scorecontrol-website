@@ -329,6 +329,51 @@ model IdempotencyKey {
   @@map("idempotency_keys")
 }
 
+/// What a background job does. See src/lib/jobs/handlers.ts.
+enum JobKind {
+  /// Write commits.ai_summary for a commit whose author didn't send one. Payload: { commitId }.
+  COMMIT_SUMMARY
+  /// Fill score_metadata for a new MusicXML blob. Payload: { blobId }.
+  SCORE_METADATA
+  /// Write pull_requests.ai_conflict_notes for a failed merge's conflicts. Payload: { pullRequestId, userId }.
+  CONFLICT_NOTES
+
+  @@map("job_kind")
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  DONE
+  /// Gave up after the maximum number of attempts; last_error says why.
+  FAILED
+
+  @@map("job_status")
+}
+
+/// Background work queued by a request, run right after the response and retried by the sweep route
+/// (src/lib/jobs/). Handlers must be idempotent: a job can run more than once.
+model Job {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  kind        JobKind
+  /// Unique per kind, so the same work is queued once (the commit id or blob id).
+  dedupeKey   String    @map("dedupe_key")
+  payload     Json      @default("{}")
+  status      JobStatus @default(PENDING)
+  attempts    Int       @default(0)
+  /// When a PENDING job may next run; pushed back after each failure.
+  runAfter    DateTime  @default(now()) @map("run_after") @db.Timestamptz(3)
+  /// While RUNNING: when the claim lapses, so another runner can take over a crashed run.
+  lockedUntil DateTime? @map("locked_until") @db.Timestamptz(3)
+  lastError   String?   @map("last_error")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([kind, dedupeKey])
+  @@index([status, runAfter])
+  @@map("jobs")
+}
+
 // ─── Pull requests ──────────────────────────────────────────────────────────
 
 enum PullRequestStatus {
@@ -356,8 +401,8 @@ model PullRequest {
   /// The merge commit created on the target branch.
   mergeCommitId   String?           @map("merge_commit_id") @db.Uuid
   mergedById      String?           @map("merged_by_id") @db.Uuid
-  /// Cached LLM explanations of conflict-resolution trade-offs, keyed by measure and voice,
-  /// e.g. {"measure_12_alto": "Option A keeps parallel motion..."}, so each conflict is explained once.
+  /// The last failed merge's conflicts, {sourceHead, targetHead, conflicts: [{key, layer, location, ..., note}]},
+  /// with Claude's plain-language note per conflict filled in once by the CONFLICT_NOTES job. Cleared on merge.
   aiConflictNotes Json?             @map("ai_conflict_notes")
   mergedAt        DateTime?         @map("merged_at") @db.Timestamptz(3)
   closedAt        DateTime?         @map("closed_at") @db.Timestamptz(3)
@@ -371,6 +416,8 @@ model PullRequest {
   mergeCommit  Commit? @relation(fields: [mergeCommitId], references: [id], onDelete: SetNull)
   mergedBy     User?   @relation("PullRequestMergedBy", fields: [mergedById], references: [id], onDelete: SetNull)
 
+  /// One open pull request per source and target: the partial unique index pull_requests_open_pair_key
+  /// (WHERE status = 'OPEN') is added in the migration SQL.
   @@unique([projectId, number])
   @@index([projectId, status])
   @@index([sourceBranchId])

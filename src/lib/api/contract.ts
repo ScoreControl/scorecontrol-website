@@ -13,6 +13,8 @@ import { z } from "zod";
 export const MAX_FILE_BYTES = 26_214_400;
 /** Distinct paths in one commit's snapshot. */
 export const MAX_FILES_PER_COMMIT = 100;
+/** Distinct file paths across the heads of a project's active branches, after a commit. */
+export const MAX_FILES_PER_PROJECT = 100;
 export const MAX_MESSAGE_LENGTH = 5000;
 export const SHORT_HASH_LENGTH = 7;
 export const DEFAULT_BRANCH = "main";
@@ -277,6 +279,109 @@ export const pluginTokensSchema = z.object({
   expiresAt: z.number().int(),
 });
 
+// ─── Pull requests (section 9b) ─────────────────────────────────────────────
+
+export const pullStatusSchema = z.enum(["open", "merged", "closed"]);
+/** The :number path segment. */
+export const pullNumberSchema = z.coerce.number().int().positive().max(1_000_000);
+
+/** POST /api/projects/:id/pulls */
+export const createPullRequestSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200),
+  description: z.string().trim().max(5000).nullish(),
+  /** The branch with the changes. */
+  source: branchNameSchema,
+  /** The branch they go into, usually "main". */
+  target: branchNameSchema,
+}).refine((value) => value.source !== value.target, { message: "Source and target must be different branches.", path: ["target"] });
+
+/** PATCH /api/projects/:id/pulls/:number: edit, close, or reopen. */
+export const updatePullRequestSchema = z.strictObject({
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().trim().max(5000).nullable().optional(),
+  status: z.enum(["open", "closed"]).optional(),
+}).refine((value) => Object.keys(value).length > 0, { message: "Send at least one field." });
+
+/** GET /api/projects/:id/pulls?status= */
+export const pullListQuerySchema = z.object({ status: z.enum(["open", "merged", "closed", "all"]).default("open") });
+
+/** One merge conflict, with Claude's plain-language note once the background job has written it. */
+export const pullConflictSchema = z.object({
+  /** Stable id within one conflict set, e.g. "notation:4:33" or "file:parts/viola.musicxml". */
+  key: z.string(),
+  /** "notation", "audio", "metadata", "part", "style", "automation", "spanner", or "file". */
+  layer: z.string(),
+  location: z.string(),
+  staff: z.string().nullable(),
+  measure: z.number().int().nullable(),
+  description: z.string(),
+  base: z.string().nullable(),
+  ours: z.string().nullable(),
+  theirs: z.string().nullable(),
+  note: z.string().nullable(),
+});
+
+export const pullRequestSchema = z.object({
+  number: z.number().int().positive(),
+  title: z.string(),
+  description: z.string().nullable(),
+  status: pullStatusSchema,
+  /** Null if the branch was deleted. */
+  source: z.string().nullable(),
+  target: z.string().nullable(),
+  author: authorSchema.nullable(),
+  /** The merge commit, or the source head for a fast-forward. */
+  mergeCommitHash: fullHashSchema.nullable(),
+  mergedBy: authorSchema.nullable(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+  mergedAt: z.iso.datetime().nullable(),
+  closedAt: z.iso.datetime().nullable(),
+  /**
+   * The conflicts from the latest merge attempt that found any, with Claude's notes as they arrive. Replaced
+   * by the next attempt with conflicts, cleared by a successful merge, and null while none were found and
+   * for pull requests that aren't open.
+   */
+  conflicts: z.array(pullConflictSchema).nullable(),
+});
+export const pullRequestResponseSchema = z.object({ pullRequest: pullRequestSchema });
+export const listPullRequestsResponseSchema = z.object({ pullRequests: z.array(pullRequestSchema) });
+
+/** One notation change from the score engine (musicdiff). */
+export const scoreChangeSchema = z.object({
+  measure: z.string().nullable(),
+  /** 1-based staff number in score order (a piano's two staves count separately); 0 for score-level changes. */
+  staff: z.number().int().nullable(),
+  /** The staff's part, e.g. "Violin" or "Piano (staff 2)"; null when unknown or score-level. */
+  partName: z.string().nullable(),
+  beat: z.string().nullable(),
+  kind: z.string(),
+  before: z.string().nullable(),
+  after: z.string().nullable(),
+});
+
+/** GET /api/projects/:id/pulls/:number/changes: what the source branch changed since it split off. */
+export const pullChangesResponseSchema = z.object({
+  /** The common ancestor of the two branch heads. */
+  baseHash: fullHashSchema.nullable(),
+  headHash: fullHashSchema.nullable(),
+  files: z.object({ added: z.array(z.string()), removed: z.array(z.string()), changed: z.array(z.string()) }),
+  score: z.object({
+    /** "structural_diff" when the engine compared the scores; "unavailable" when it couldn't; "unchanged". */
+    basis: z.enum(["structural_diff", "unavailable", "unchanged"]),
+    changes: z.array(scoreChangeSchema),
+    truncated: z.boolean(),
+  }),
+});
+
+/** POST /api/projects/:id/pulls/:number/merge (no body) */
+export const mergeResponseSchema = z.object({
+  pullRequest: pullRequestSchema,
+  /** The new merge commit, or the source head when the target was fast-forwarded. */
+  commit: commitSummarySchema,
+  fastForward: z.boolean(),
+});
+
 // ─── Errors ────────────────────────────────────────────────────────────────
 
 /** Every code the project API returns, with its HTTP status. Clients branch on `code`, never on `message`. */
@@ -293,6 +398,9 @@ export const API_ERRORS = {
   BRANCH_ARCHIVED: 409,
   MEMBER_EXISTS: 409,
   IDEMPOTENCY_CONFLICT: 409,
+  PR_EXISTS: 409,
+  MERGE_CONFLICTS: 409,
+  NEEDS_MANUAL_MERGE: 409,
   FILE_TOO_LARGE: 413,
   TOO_MANY_FILES: 413,
   REQUEST_TOO_LARGE: 413,
@@ -364,3 +472,8 @@ export type CommitResponse = z.infer<typeof commitResponseSchema>;
 export type SuggestionResponse = z.infer<typeof suggestionResponseSchema>;
 export type PluginTokens = z.infer<typeof pluginTokensSchema>;
 export type StaleParentDetails = z.infer<typeof staleParentDetailsSchema>;
+export type PullRequest = z.infer<typeof pullRequestSchema>;
+export type PullConflict = z.infer<typeof pullConflictSchema>;
+export type ScoreChange = z.infer<typeof scoreChangeSchema>;
+export type PullChangesResponse = z.infer<typeof pullChangesResponseSchema>;
+export type MergeResponse = z.infer<typeof mergeResponseSchema>;
