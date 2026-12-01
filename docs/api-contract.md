@@ -348,7 +348,7 @@ POST /api/projects/:id/pulls
     { "measure": "12", "staff": 2, "partName": "Cello", "beat": "1.0", "kind": "Note", "before": "C3 (quarter note)", "after": "D3 (quarter note)" } ] } }
 ```
 
-`score.basis` is `structural_diff` when the score engine compared the two versions, `unchanged` when the score didn't change, and `unavailable` when the engine is off, slow (8 seconds), or the files aren't uncompressed MusicXML. `staff` is the 1-based part number (0 for score-level changes such as the title); `measure` is the score's own label ("12", "3b").
+`score.basis` is `structural_diff` when the score engine compared the two versions; `unchanged` when the primary score file didn't change (or the source head has none); and `unavailable` when the engine is off, fails, or is slow (8 seconds), when the branches share no history, or when the files aren't uncompressed MusicXML. `staff` is the 1-based staff number in score order, counting each staff of a multi-staff part separately (a piano is staves 1 and 2, so the next part is staff 3); 0 is score-level (such as the title). `partName` names the staff's part ("Violin", "Piano (staff 2)"), or is `null` when unknown. `measure` is the score's own label ("12", "3b"). Uses the `suggest` rate limit.
 
 **Merge.** `POST .../pulls/:number/merge` (no body) answers `200 { pullRequest, commit, fastForward }` or an error:
 
@@ -359,7 +359,7 @@ POST /api/projects/:id/pulls
    - If only one side changed the score, its score files are taken.
    - If both changed the score and **every version has a `.mscz`** (`role: "native"`), the score engine merges them bar by bar. The merged `.mscz` becomes the merge commit's primary file, and the stale MusicXML is dropped (there is no MuseScore program on the server to export a new one). The plugin should open the `.mscz` and include a fresh MusicXML in the next commit.
    - If both changed the score **without** `.mscz` files, the engine can only compare each side with the base: bars both sides changed are conflicts; if none overlap, the answer is `409 NEEDS_MANUAL_MERGE`, because there is no file to merge them into.
-   - With the engine off: `409 NEEDS_MANUAL_MERGE`. With the engine or Storage down or slow: `503 SERVICE_UNAVAILABLE` (try again). If the engine rejects the request or answers unexpectedly: `500 INTERNAL_ERROR`. Both carry the engine's message in `details.engine`.
+   - With the engine off, or when a version's file can't be read as a score: `409 NEEDS_MANUAL_MERGE`. With the engine or Storage down or slow: `503 SERVICE_UNAVAILABLE` (try again). If the engine rejects the request (an expired or missing Storage link included) or answers unexpectedly: `500 INTERNAL_ERROR`. The `message` is fixed text for people; the engine's own message, when there is one, is in `details.engine` (for developers, not for display).
    - If other files also conflict while the score can't be merged automatically, the answer is `409 MERGE_CONFLICTS` with the file conflicts plus one `key: "score"` entry explaining why the score needs a manual merge.
    - Branches with no shared history, or a merge that would leave no score file, also answer `409 NEEDS_MANUAL_MERGE`.
 4. If either branch moves while the merge is computed: `409 STALE_PARENT` (try again).
@@ -372,7 +372,7 @@ POST /api/projects/:id/pulls
   "ours": "1 chord(s), 1 rest(s)", "theirs": "1 chord(s), 0 rest(s)", "note": null }
 ```
 
-`layer` is `notation`, `audio`, `metadata`, `part`, `style`, `automation`, `spanner`, or `file`. Keys are unique within the list: several conflicts in one bar get `#2`, `#3` suffixes. `note` starts as `null`; a background job asks Claude Haiku 5.5 to explain each conflict in plain language, 20 per call (within the daily LLM cap of the person who tried the merge), and fills it in, usually within seconds. Poll `GET .../pulls/:number` to show it. Without an API key or over the cap, notes stay `null`.
+`layer` is `notation`, `audio`, `metadata`, `part`, `style`, `automation`, `spanner`, or `file`. Keys are unique within the list: several conflicts in one bar get `#2`, `#3` suffixes. `note` starts as `null`; a background job asks Claude Haiku 5.5 to explain each conflict in plain language, 20 per call (within the daily LLM cap of the person whose merge attempt queued the job), and fills it in, usually within seconds. Poll `GET .../pulls/:number` to show it. Without an API key or over the cap, notes stay `null`.
 
 To resolve conflicts, merge the target into the source branch by hand in MuseScore, commit to the source branch, and merge again.
 

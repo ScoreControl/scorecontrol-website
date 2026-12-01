@@ -9,12 +9,13 @@ import { engineDiffSchema, engineMergeSchema, type EngineDiff, type EngineMerge 
  * summaries fall back to the regex comparison; pull request merges answer 503 or 500 instead, and the
  * changes view reports the score as "unavailable".
  *
- * "unavailable" (network, timeout, 5xx) is worth retrying later; "invalid" (a 4xx or a response that
- * doesn't match the schema) won't change on a retry; "disabled" means no ENGINE_SECRET is configured.
+ * "unavailable" (network, timeout, 5xx, 429) is worth retrying later; "invalid" (any other 4xx, or a
+ * response that doesn't match the schema) won't change on a retry; "disabled" means no ENGINE_SECRET is
+ * configured. `code` is the engine's error code when it sent one (e.g. UNREADABLE_SCORE for a corrupt file).
  */
 
 export type EngineFailure = "disabled" | "unavailable" | "invalid";
-export type EngineResult<T> = { ok: true; value: T } | { ok: false; reason: EngineFailure; message?: string };
+export type EngineResult<T> = { ok: true; value: T } | { ok: false; reason: EngineFailure; message?: string; code?: string };
 
 export type DiffRequest = { beforeUrl: string; afterUrl: string; beforeNativeUrl?: string; afterNativeUrl?: string };
 export type MergeRequest = { baseUrl: string; oursUrl: string; theirsUrl: string; uploadUrl: string };
@@ -31,12 +32,13 @@ export type Engine = {
 /**
  * Where the functions live: ENGINE_URL, else on a Vercel preview its own deployment (VERCEL_URL), else
  * APP_ORIGIN. Production uses APP_ORIGIN because Vercel's deployment protection covers the generated
- * *.vercel.app URLs but not the production domain. Null without ENGINE_SECRET.
+ * *.vercel.app URLs but not the production domain. `vercel dev` (VERCEL_ENV=development) also uses
+ * APP_ORIGIN, since its VERCEL_URL isn't served over https. Null without ENGINE_SECRET.
  */
 export function engineConfig(): EngineConfig | null {
   const secret = process.env.ENGINE_SECRET?.trim();
   if (!secret) return null;
-  const vercel = process.env.VERCEL_ENV?.trim() === "production" ? undefined : process.env.VERCEL_URL?.trim();
+  const vercel = process.env.VERCEL_ENV?.trim() === "preview" ? process.env.VERCEL_URL?.trim() : undefined;
   const baseUrl = process.env.ENGINE_URL?.trim() || (vercel ? `https://${vercel}` : getAppOrigin());
   // Vercel deployment protection blocks server-to-server calls to previews unless this header is sent.
   const bypass = process.env.VERCEL_AUTOMATION_BYPASS_SECRET?.trim() || undefined;
@@ -79,12 +81,15 @@ export function createEngine(config: EngineConfig | null, fetchImpl: typeof fetc
       }
     }
     if (!response.ok) {
-      const message = (json as { error?: { message?: unknown } } | null)?.error?.message;
-      const text = typeof message === "string" ? message : `HTTP ${response.status}`;
-      return { ok: false, reason: response.status >= 500 || response.status === 429 ? "unavailable" : "invalid", message: text };
+      const error = (json as { error?: { message?: unknown; code?: unknown } } | null)?.error;
+      const text = typeof error?.message === "string" ? error.message : `HTTP ${response.status}`;
+      const code = typeof error?.code === "string" ? error.code : undefined;
+      return { ok: false, reason: response.status >= 500 || response.status === 429 ? "unavailable" : "invalid", message: text, ...(code ? { code } : {}) };
     }
     const parsed = schema.safeParse(json);
-    return parsed.success ? { ok: true, value: parsed.data } : { ok: false, reason: "invalid", message: "Unexpected engine response." };
+    if (parsed.success) return { ok: true, value: parsed.data };
+    const where = json === null ? "not JSON" : `at ${parsed.error.issues[0]?.path.join(".") || "the top level"}`;
+    return { ok: false, reason: "invalid", message: `Unexpected engine response (${where}).` };
   }
 
   return {

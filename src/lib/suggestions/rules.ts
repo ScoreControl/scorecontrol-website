@@ -1,4 +1,4 @@
-import { diffScores, ranges, readMusicXml, type ScoreChange } from "./musicxml";
+import { diffScores, ranges, readMusicXml, staffNames, type ScoreChange } from "./musicxml";
 import { editedFromEngine } from "./engine";
 import { cut } from "./text";
 import type { EngineChange } from "@/lib/engine/schema";
@@ -65,7 +65,7 @@ export function diffSuggestion(before: { primary: FileVersion; files: FileVersio
     const now = after.primary.bytes && readMusicXml(after.primary.bytes);
     if (old && now) {
       const change = diffScores(old, now);
-      if (engine) change.edited = editedFromEngine(engine, [...now.parts.values()]);
+      if (engine) change.edited = editedFromEngine(engine, staffNames(now));
       const score = scorePhrases(change);
       phrases.push(...(score.length ? score : [`Update ${after.primary.path} formatting`]));
       for (const e of change.edited) details.push(`${e.name}: bars ${ranges(e.measures)}.`);

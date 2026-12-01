@@ -53,7 +53,8 @@ export const handleUpdatePull = (request: NextRequest, { params }: Ctx<{ id: str
 export const handlePullChanges = (request: NextRequest, { params }: Ctx<{ id: string; number: string }>) =>
   withApiRoute(request, async (caller) => {
     const { id, number } = await params;
-    await enforceSubjectLimit("merge", caller.id);
+    // Diffing, like suggestions; a separate bucket so viewing changes never uses up the user's merges.
+    await enforceSubjectLimit("suggest", caller.id);
     return apiJson(await pullChanges(caller.id, id, pullNumber(number)));
   });
 

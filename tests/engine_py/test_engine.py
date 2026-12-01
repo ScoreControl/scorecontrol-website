@@ -251,6 +251,32 @@ def test_merge_handler_uploads_a_clean_merge_and_reports_conflicts(storage, tmp_
     engine.server.shutdown()
 
 
+def test_unreadable_scores_are_a_422_not_a_crash(storage, tmp_path):
+    """A corrupt file won't merge on a retry either, so it must not look like an outage (500)."""
+    merge = Engine(load("merge").handler)
+    good = mscz(tmp_path / "good.mscz", [60]).read_bytes()
+    no_score = tmp_path / "no-score.mscz"
+    with zipfile.ZipFile(no_score, "w") as zf:
+        zf.writestr("readme.txt", "x")
+    for name, data in {"good": good, "junk": b"not a zip", "noscore": no_score.read_bytes()}.items():
+        storage.files[f"/{name}"] = data
+    for bad in ("/junk", "/noscore"):
+        status, error = merge.post({"base_url": storage.url("/good"), "ours_url": storage.url(bad), "theirs_url": storage.url("/good"),
+                                    "upload_url": storage.url("/upload/x")})
+        assert status == 422 and error["error"]["code"] == "UNREADABLE_SCORE", (bad, error)
+        assert "target" in error["error"]["message"]
+    merge.server.shutdown()
+
+    diff = Engine(load("diff").handler)
+    storage.files["/ok"] = musicxml(["C4"]).encode()
+    storage.files["/broken"] = b"<score-partwise><part-list>"
+    storage.files["/html"] = b"<html></html>"
+    for bad in ("/broken", "/html"):
+        status, error = diff.post({"before_url": storage.url(bad), "after_url": storage.url("/ok")})
+        assert status == 422 and error["error"]["code"] == "UNREADABLE_SCORE", (bad, error)
+    diff.server.shutdown()
+
+
 def test_handler_rejects_bad_bodies_and_turns_crashes_into_500(storage):
     def boom(body, tmp):
         raise RuntimeError("engine exploded")

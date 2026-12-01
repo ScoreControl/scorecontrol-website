@@ -1,5 +1,5 @@
 import * as z from "zod";
-import { readMusicXml, type ScoreOutline } from "./musicxml";
+import { readMusicXml, staffNames, type ScoreOutline } from "./musicxml";
 import { fit, type FileVersion, type Suggestion } from "./rules";
 import { cut, quoteData as quote } from "./text";
 import { engineLines } from "./engine";
@@ -86,7 +86,7 @@ export function describeChange({ before, after, draft, message, engine }: Change
   ];
   if (message) data.push(`Author's message: ${message}`);
   if (engine) {
-    const lines = engineLines(engine.changes, [...now.parts.values()], MAX_MEASURES_CHARS, engine.truncated);
+    const lines = engineLines(engine.changes, staffNames(now), MAX_MEASURES_CHARS, engine.truncated);
     data.push("", lines.length ? "Changes (from the score comparison engine):" : "No notation changes.", ...lines);
   } else if (old) {
     const measures = changedMeasures(old, now);

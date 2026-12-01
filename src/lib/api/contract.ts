@@ -333,7 +333,8 @@ export const pullRequestSchema = z.object({
   closedAt: z.iso.datetime().nullable(),
   /**
    * The conflicts from the latest merge attempt that found any, with Claude's notes as they arrive. Replaced
-   * by the next attempt with conflicts, cleared by a successful merge, and null while none were found.
+   * by the next attempt with conflicts, cleared by a successful merge, and null while none were found and
+   * for pull requests that aren't open.
    */
   conflicts: z.array(pullConflictSchema).nullable(),
 });
@@ -343,8 +344,9 @@ export const listPullRequestsResponseSchema = z.object({ pullRequests: z.array(p
 /** One notation change from the score engine (musicdiff). */
 export const scoreChangeSchema = z.object({
   measure: z.string().nullable(),
-  /** 1-based staff (part) number; 0 for score-level changes. */
+  /** 1-based staff number in score order (a piano's two staves count separately); 0 for score-level changes. */
   staff: z.number().int().nullable(),
+  /** The staff's part, e.g. "Violin" or "Piano (staff 2)"; null when unknown or score-level. */
   partName: z.string().nullable(),
   beat: z.string().nullable(),
   kind: z.string(),

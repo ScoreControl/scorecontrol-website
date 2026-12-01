@@ -40,6 +40,14 @@ describe("engine client", () => {
     const failing = await createEngine(config, vi.fn(async () => json(400, { error: { message: "bad link" } })) as unknown as typeof fetch)
       .merge({ baseUrl: "a", oursUrl: "b", theirsUrl: "c", uploadUrl: "d" }, options);
     expect(failing).toEqual({ ok: false, reason: "invalid", message: "bad link" });
+    // The engine's code rides along, so a corrupt file can be told apart from other rejections.
+    const unreadable = await createEngine(config, vi.fn(async () => json(422, { error: { code: "UNREADABLE_SCORE", message: "no score inside" } })) as unknown as typeof fetch)
+      .diff({ beforeUrl: "a", afterUrl: "b" }, options);
+    expect(unreadable).toEqual({ ok: false, reason: "invalid", message: "no score inside", code: "UNREADABLE_SCORE" });
+    // A schema mismatch says where, so an engine version bump is easy to trace.
+    const shape = await createEngine(config, vi.fn(async () => json(200, { engine: "v", cost: "lots" })) as unknown as typeof fetch)
+      .diff({ beforeUrl: "a", afterUrl: "b" }, options);
+    expect(shape).toMatchObject({ ok: false, reason: "invalid", message: expect.stringContaining("at cost") });
   });
 
   it("says what actually went wrong: a timeout, a timeout mid-body, or an unreachable host", async () => {
@@ -63,6 +71,10 @@ describe("engine client", () => {
     expect(engineConfig()).toMatchObject({ baseUrl: "https://preview-123.vercel.app", secret: "x" });
     vi.stubEnv("VERCEL_ENV", "production");
     vi.stubEnv("APP_ORIGIN", "https://scorecontrol.example");
+    expect(engineConfig()?.baseUrl).toBe("https://scorecontrol.example");
+    // `vercel dev` sets VERCEL_URL to a local host that isn't served over https.
+    vi.stubEnv("VERCEL_ENV", "development");
+    vi.stubEnv("VERCEL_URL", "localhost:3000");
     expect(engineConfig()?.baseUrl).toBe("https://scorecontrol.example");
     vi.stubEnv("ENGINE_URL", "https://engine.example/");
     expect(engineConfig()?.baseUrl).toBe("https://engine.example");

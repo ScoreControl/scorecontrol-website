@@ -8,6 +8,8 @@ files, which only unzips and edits XML.
 from __future__ import annotations
 
 import re
+import xml.etree.ElementTree as ET
+import zipfile
 from pathlib import Path
 from typing import Any
 
@@ -21,6 +23,36 @@ MAX_CHANGES = 500
 MAX_TEXT = 300
 
 
+class UnreadableScore(Exception):
+    """An input file isn't a readable score (corrupt zip, malformed XML). Retrying won't help."""
+
+
+def _check_musicxml(path: Path, name: str) -> None:
+    try:
+        root = ET.parse(path).getroot()
+    except ET.ParseError as error:
+        raise UnreadableScore(f"{name} isn't valid MusicXML ({error}).") from error
+    if root.tag not in ("score-partwise", "score-timewise"):
+        raise UnreadableScore(f"{name} isn't a MusicXML score.")
+
+
+def _check_mscz(path: Path, name: str) -> None:
+    try:
+        with zipfile.ZipFile(path) as archive:
+            inner = next((n for n in archive.namelist() if n.endswith(".mscx")), None)
+            if inner is None:
+                raise UnreadableScore(f"{name} has no score inside.")
+            ET.fromstring(archive.read(inner))
+    except (zipfile.BadZipFile, ET.ParseError) as error:
+        raise UnreadableScore(f"{name} isn't a readable MuseScore file ({error}).") from error
+
+
+def _music21_errors() -> tuple[type[BaseException], ...]:
+    from music21.exceptions21 import Music21Exception
+
+    return (Music21Exception,)
+
+
 def _clip(text: str) -> str:
     return text if len(text) <= MAX_TEXT else text[: MAX_TEXT - 1] + "…"
 
@@ -29,7 +61,8 @@ def parse_changes(text: str) -> list[dict[str, Any]]:
     """Turns musicdiff's text output into a list of changes with their location.
 
     Each change is {measure, staff, beat, kind, before, after}: measure is a string (it can carry a suffix,
-    "3b"), staff is 1-based (0 means score-level, such as metadata), and kind is the object type
+    "3b"), staff is 1-based in score order as music21 counts staves (a piano's two staves are separate
+    numbers; 0 means score-level, such as metadata), and kind is the object type
     ("Note", "Glissando", ...). A removed object has only `before`, an added one only `after`, and an
     edited one both.
     """
@@ -65,7 +98,15 @@ def diff_files(before: Path, after: Path, before_native: Path | None = None, aft
     """Notation changes between two MusicXML files, plus audio and metadata changes when both .mscz exist."""
     from musicdiff import diff_scores
 
-    notation = diff_scores(before, after, include_audio=False, include_meta=False)
+    _check_musicxml(before, "The earlier version")
+    _check_musicxml(after, "The later version")
+    if before_native is not None and after_native is not None:
+        _check_mscz(before_native, "The earlier .mscz")
+        _check_mscz(after_native, "The later .mscz")
+    try:
+        notation = diff_scores(before, after, include_audio=False, include_meta=False)
+    except _music21_errors() as error:
+        raise UnreadableScore(f"The score couldn't be read ({error}).") from error
     changes = parse_changes(notation.notation_text)
     result: dict[str, Any] = {
         "engine": ENGINE_VERSION,
@@ -86,6 +127,8 @@ def merge_files(base: Path, ours: Path, theirs: Path, output: Path) -> dict[str,
     """3-way merge of three .mscz files into `output`. With conflicts nothing is written."""
     from musicdiff.merge import merge_scores
 
+    for path, name in ((base, "The common ancestor's .mscz"), (ours, "The target's .mscz"), (theirs, "The source's .mscz")):
+        _check_mscz(path, name)
     merged = merge_scores(base, ours, theirs, output, strategy="fail", write_on_conflict=False)
     return {
         "engine": ENGINE_VERSION,

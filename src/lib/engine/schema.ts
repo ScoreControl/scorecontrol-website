@@ -1,4 +1,5 @@
 import * as z from "zod";
+import { MAX_FILE_BYTES } from "@/lib/api/contract";
 
 /**
  * The engine functions' responses (api/engine/*.py). Parsed on arrival, so a changed engine shows up as
@@ -8,7 +9,11 @@ import * as z from "zod";
 export const engineChangeSchema = z.object({
   /** Measure number as the score labels it ("12", "3b"); "0" for score-level changes; null if unparsable. */
   measure: z.string().nullable(),
-  /** 1-based staff (part) number; 0 for score-level changes such as metadata. */
+  /**
+   * 1-based staff number in score order, as music21 counts staves: a piano's two staves count separately,
+   * so this is not the MusicXML part number (see staffNames in suggestions/musicxml.ts). 0 for score-level
+   * changes such as metadata.
+   */
   staff: z.number().int().nullable(),
   beat: z.string().nullable(),
   /** The object type, e.g. "Note", "Glissando", "Metadata". */
@@ -47,6 +52,7 @@ export const engineMergeSchema = z.object({
   success: z.boolean(),
   stats: z.record(z.string(), z.number()),
   conflicts: z.array(engineConflictSchema),
-  merged: z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), size: z.number().int().positive() }).nullable(),
+  // Capped like every blob (the blobs table checks 25 MB), so an oversized merge is "invalid", not a database error.
+  merged: z.object({ sha256: z.string().regex(/^[0-9a-f]{64}$/), size: z.number().int().positive().max(MAX_FILE_BYTES) }).nullable(),
 });
 export type EngineMerge = z.infer<typeof engineMergeSchema>;

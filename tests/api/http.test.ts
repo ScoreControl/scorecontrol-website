@@ -28,6 +28,7 @@ vi.mock("@/lib/storage", () => ({
   uploadBlob: async (path: string, bytes: Uint8Array) => { state.objects.set(path, bytes); },
   downloadBlob: async (path: string) => state.objects.get(path)!,
   deleteProjectBlobs: async (projectId: string) => { for (const key of state.objects.keys()) if (key.startsWith(`${projectId}/`)) state.objects.delete(key); },
+  removeObjects: async (paths: string[]) => { for (const path of paths) state.objects.delete(path); },
 }));
 // after() needs a live request scope; the job queue has its own tests (tests/jobs/).
 vi.mock("@/lib/jobs/schedule", () => ({ runJobsAfterResponse: () => {} }));
@@ -240,6 +241,18 @@ describe("project API over HTTP", () => {
     expect((await body(await pullRoute.GET(req("GET", `/api/projects/${id}/pulls/abc`, { token: VIEWER }), ctx({ id, number: "abc" })))).status).toBe(404);
     const renamed = await body(await pullRoute.PATCH(req("PATCH", `/api/projects/${id}/pulls/1`, { token: EDITOR, json: { title: "Better idea" } }), ctx({ id, number: "1" })));
     expect(renamed.json.data.pullRequest.title).toBe("Better idea");
+
+    // Prisma bypasses RLS, so these role checks are the only guard: non-members get 404 (a private
+    // project stays hidden), viewers can read but not edit, close, or merge.
+    const status = async (response: Promise<Response>) => (await body(await response)).status;
+    const one = ctx({ id, number: "1" });
+    expect(await status(pullsRoute.GET(req("GET", `/api/projects/${id}/pulls`, { token: STRANGER }), ctx({ id })))).toBe(404);
+    expect(await status(pullRoute.GET(req("GET", `/api/projects/${id}/pulls/1`, { token: STRANGER }), one))).toBe(404);
+    expect(await status(pullChangesRoute.GET(req("GET", `/api/projects/${id}/pulls/1/changes`, { token: STRANGER }), one))).toBe(404);
+    expect(await status(pullMergeRoute.POST(req("POST", `/api/projects/${id}/pulls/1/merge`, { token: STRANGER }), one))).toBe(404);
+    expect(await status(pullRoute.PATCH(req("PATCH", `/api/projects/${id}/pulls/1`, { token: STRANGER, json: { title: "x" } }), one))).toBe(404);
+    expect(await status(pullRoute.PATCH(req("PATCH", `/api/projects/${id}/pulls/1`, { token: VIEWER, json: { title: "x" } }), one))).toBe(403);
+    expect(await status(pullRoute.PATCH(req("PATCH", `/api/projects/${id}/pulls/1`, { token: VIEWER, json: { status: "closed" } }), one))).toBe(403);
 
     // No ENGINE_SECRET in tests, so the score part of the changes view is "unavailable".
     const changes = await body(await pullChangesRoute.GET(req("GET", `/api/projects/${id}/pulls/1/changes`, { token: VIEWER }), ctx({ id, number: "1" })));

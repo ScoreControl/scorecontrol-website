@@ -58,7 +58,13 @@ export async function treeOf(db: Db, commitId: string | null): Promise<TreeFile[
 }
 
 export const primaryOf = (tree: TreeFile[]) => tree.find((f) => f.role === "PRIMARY") ?? null;
-export const nativeOf = (tree: TreeFile[]) => tree.find((f) => f.role === "NATIVE" && f.format === "MSCZ") ?? null;
+/**
+ * The version's .mscz: a NATIVE one from the plugin, or the PRIMARY one of an engine merge commit (which
+ * has no MusicXML). Without the second case, a merge whose common ancestor is an engine merge commit
+ * would find no base .mscz and fall back to a manual merge.
+ */
+export const nativeOf = (tree: TreeFile[]) =>
+  tree.find((f) => f.role === "NATIVE" && f.format === "MSCZ") ?? tree.find((f) => f.role === "PRIMARY" && f.format === "MSCZ") ?? null;
 const isScore = (f: TreeFile) => f.role === "PRIMARY" || (f.role === "NATIVE" && f.format === "MSCZ");
 /** Equal signatures mean the same score files with the same content. */
 const scoreSignature = (tree: TreeFile[]) => JSON.stringify(tree.filter(isScore).map((f) => [f.path, f.sha256, f.role]));
@@ -87,10 +93,24 @@ const describe = (file: TreeFile | undefined, base: TreeFile | undefined) =>
 export function planMerge(base: TreeFile[], ours: TreeFile[], theirs: TreeFile[]): MergePlan {
   const byPath = (tree: TreeFile[]) => new Map(tree.filter((f) => !isScore(f)).map((f) => [f.path, f]));
   const [b, o, t] = [byPath(base), byPath(ours), byPath(theirs)];
+  // A path that is a score file in one version and an ordinary file in another would land in the merged
+  // tree twice (once with the score, once by path); flag it instead.
+  const scorePaths = new Set([base, ours, theirs].flatMap((tree) => tree.filter(isScore).map((f) => f.path)));
   const files: TreeFile[] = [];
   const conflicts: PullConflict[] = [];
   for (const path of [...new Set([...b.keys(), ...o.keys(), ...t.keys()])].sort()) {
     const [fb, fo, ft] = [b.get(path), o.get(path), t.get(path)];
+    if (scorePaths.has(path)) {
+      const side = (tree: TreeFile[], file: TreeFile | undefined) =>
+        file ? describe(file, fb) : tree.some((f) => f.path === path) ? "score file" : describe(undefined, fb);
+      conflicts.push({
+        key: `file:${path}`, layer: "file", location: path, staff: null, measure: null,
+        description: `${path} is the score in one version and an ordinary file in another.`,
+        base: fb ? "present" : base.some((f) => f.path === path) ? "score file" : null,
+        ours: side(ours, fo), theirs: side(theirs, ft), note: null,
+      });
+      continue;
+    }
     const [sb, so, st] = [fb?.sha256 ?? null, fo?.sha256 ?? null, ft?.sha256 ?? null];
     // A missing file (null) is a deletion, so "taking" a side can also mean dropping the path.
     if (so === st || sb === st) { if (fo) files.push(fo); continue; } // same on both, or only ours changed

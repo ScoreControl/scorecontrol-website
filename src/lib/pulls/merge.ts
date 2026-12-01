@@ -5,7 +5,7 @@ import { getDb } from "@/lib/db";
 import { apiError } from "@/lib/api/errors";
 import { requireProjectRole } from "@/lib/api/roles";
 import type { MergeResponse, PullConflict } from "@/lib/api/contract";
-import { blobPath, moveBlob, signedUploadUrl } from "@/lib/storage";
+import { blobPath, moveBlob, removeObjects, signedUploadUrl } from "@/lib/storage";
 import { commitHash } from "@/lib/projects/commit";
 import { summarySelect, toCommitSummary } from "@/lib/projects/service";
 import { enqueueJob } from "@/lib/jobs/runner";
@@ -21,8 +21,9 @@ import { branchHead, mergeBase, nativeOf, planMerge, primaryOf, toSnapshot, tree
  * 3. Otherwise a merge commit with two parents. Non-score files merge by path. If both sides changed
  *    the score, the engine merges it when every version has a .mscz (the merged .mscz becomes the
  *    commit's primary, since there's no MuseScore program here to export MusicXML); without them it
- *    can only check for overlapping bars. Conflicts are stored on the pull request, a CONFLICT_NOTES job
- *    is queued for Claude's explanations, and the answer is 409 MERGE_CONFLICTS.
+ *    can only check for overlapping bars. Conflicts (file conflicts too, plus a "score" entry when the
+ *    score needs a manual merge) are stored on the pull request, a CONFLICT_NOTES job is queued if any
+ *    notes are missing, and the answer is 409 MERGE_CONFLICTS.
  * The engine runs outside the transaction; the transaction re-checks both heads under a row lock.
  */
 
@@ -32,6 +33,8 @@ export type MergeDeps = {
   engine?: EngineDeps;
   uploadLink?: (storagePath: string) => Promise<string>;
   move?: (from: string, to: string) => Promise<void>;
+  /** Best-effort removal of an engine upload the merge didn't use. */
+  discard?: (paths: string[]) => Promise<void>;
 };
 
 const ENGINE_MERGE_TIMEOUT_MS = 45_000;
@@ -39,13 +42,20 @@ const ENGINE_DIFF_TIMEOUT_MS = 20_000;
 const MAX_CONFLICTS = 100;
 
 
-/** "unavailable" is worth retrying (503); anything else is a 500. The engine's own message rides along in details. */
-function engineFailure(reason: string, message?: string): never {
+/**
+ * "unavailable" is worth retrying (503); anything else is a 500. A file the engine can't read is a manual
+ * merge (409), since a retry won't change it. The engine's raw message (which can name Python internals)
+ * goes only in details.engine, for developers.
+ */
+function engineFailure(reason: string, message?: string, code?: string): never {
   const details = message ? { engine: message } : undefined;
-  if (reason === "unavailable") {
-    throw apiError("SERVICE_UNAVAILABLE", `The score engine is unavailable${message ? ` (${message})` : ""}. Try the merge again shortly.`, details);
+  if (code === "UNREADABLE_SCORE") {
+    throw apiError("NEEDS_MANUAL_MERGE", "One version of the score couldn't be read, so it can't be merged automatically. Merge by hand in MuseScore.", details);
   }
-  throw apiError("INTERNAL_ERROR", `The score engine couldn't merge these versions${message ? `: ${message}` : "."}`, details);
+  if (reason === "unavailable") {
+    throw apiError("SERVICE_UNAVAILABLE", "The score engine is unavailable. Try the merge again shortly.", details);
+  }
+  throw apiError("INTERNAL_ERROR", "The score engine couldn't merge these versions.", details);
 }
 
 const conflictKey = (layer: string, staff: string | null, measure: number | null, location: string) =>
@@ -115,18 +125,25 @@ async function mergeScore(projectId: string, base: TreeFile[], ours: TreeFile[],
       engineFailure("unavailable", `Couldn't create Storage links: ${(error as Error).message}`);
     }
     const [baseUrl, oursUrl, theirsUrl, uploadUrl] = links;
-    const result = await engine.engine.merge({ baseUrl, oursUrl, theirsUrl, uploadUrl }, { timeoutMs: ENGINE_MERGE_TIMEOUT_MS });
-    if (!result.ok) engineFailure(result.reason, result.message);
-    const merged = result.value.merged;
-    if (!result.value.success || !merged) {
-      // A failed merge must say why; without conflicts there is nothing to show the user.
-      if (!result.value.conflicts.length) engineFailure("invalid", "it reported a failed merge without any conflicts");
-      return { files: [], conflicts: result.value.conflicts.map(fromEngineConflict) };
+    let moved = false;
+    try {
+      const result = await engine.engine.merge({ baseUrl, oursUrl, theirsUrl, uploadUrl }, { timeoutMs: ENGINE_MERGE_TIMEOUT_MS });
+      if (!result.ok) engineFailure(result.reason, result.message, result.code);
+      const merged = result.value.merged;
+      if (!result.value.success || !merged) {
+        // A failed merge must say why; without conflicts there is nothing to show the user.
+        if (!result.value.conflicts.length) engineFailure("invalid", "It reported a failed merge without any conflicts.");
+        return { files: [], conflicts: result.value.conflicts.map(fromEngineConflict) };
+      }
+      const storagePath = blobPath(projectId, merged.sha256);
+      await deps.move(temp, storagePath);
+      moved = true;
+      // The merged .mscz is the commit's score; the MusicXML from either side would be stale.
+      return { files: [{ path: no.path, sha256: merged.sha256, role: "PRIMARY", format: "MSCZ", storagePath, sizeBytes: merged.size }], conflicts: [] };
+    } finally {
+      // Whatever the engine may have uploaded is unused unless it was moved (a no-op when nothing is there).
+      if (!moved) await deps.discard([temp]);
     }
-    const storagePath = blobPath(projectId, merged.sha256);
-    await deps.move(temp, storagePath);
-    // The merged .mscz is the commit's score; the MusicXML from either side would be stale.
-    return { files: [{ path: no.path, sha256: merged.sha256, role: "PRIMARY", format: "MSCZ", storagePath, sizeBytes: merged.size }], conflicts: [] };
   }
 
   const [sb, so, st] = [toSnapshot(base), toSnapshot(ours), toSnapshot(theirs)];
@@ -136,7 +153,7 @@ async function mergeScore(projectId: string, base: TreeFile[], ours: TreeFile[],
   const [toOurs, toTheirs] = await Promise.all([
     diffSnapshots(engine, sb, so, ENGINE_DIFF_TIMEOUT_MS), diffSnapshots(engine, sb, st, ENGINE_DIFF_TIMEOUT_MS),
   ]);
-  for (const diff of [toOurs, toTheirs]) if (diff && !diff.ok) engineFailure(diff.reason, diff.message);
+  for (const diff of [toOurs, toTheirs]) if (diff && !diff.ok) engineFailure(diff.reason, diff.message, diff.code);
   const changes = (diff: typeof toOurs) => (diff?.ok ? diff.value.changes : []);
   const conflicts = overlappingChanges(changes(toOurs), changes(toTheirs));
   if (conflicts.length) return { files: [], conflicts };
@@ -156,13 +173,15 @@ async function recordConflicts(db: Db, pull: PullRow, userId: string, stored: St
     const notes = new Map(sameHeads ? current.conflicts.flatMap((c) => (c.note ? [[c.key, c.note] as const] : [])) : []);
     const conflicts = stored.conflicts.map((c) => ({ ...c, note: notes.get(c.key) ?? null }));
     await tx.pullRequest.update({ where: { id: pull.id }, data: { aiConflictNotes: { ...stored, conflicts } as unknown as Prisma.InputJsonValue } });
-    // Queue notes when some are missing, unless a job for these same heads hasn't finished yet: it will
-    // fill them, and a second one would pay Claude for the same notes. (A job for older heads skips the
-    // replaced set, so new heads always get their own job.)
+    // Queue notes when some are missing, unless an unfinished job will fill them (a second one would pay
+    // Claude for the same notes). A job explains whatever set is stored when it runs, so a PENDING job
+    // covers any heads; a RUNNING one only covers the same heads, because it skips writing to a set that
+    // was replaced while it ran.
     if (conflicts.some((c) => c.note === null)) {
-      const [queued] = sameHeads ? await tx.$queryRaw<{ id: string }[]>`
-        SELECT id FROM jobs WHERE kind = 'CONFLICT_NOTES' AND status IN ('PENDING', 'RUNNING')
-          AND payload->>'pullRequestId' = ${pull.id} LIMIT 1` : [];
+      const statuses = sameHeads ? ["PENDING", "RUNNING"] : ["PENDING"];
+      const [queued] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM jobs WHERE kind = 'CONFLICT_NOTES' AND status::text = ANY(${statuses})
+          AND payload->>'pullRequestId' = ${pull.id} LIMIT 1`;
       if (!queued) await enqueueJob(tx, "CONFLICT_NOTES", `${pull.id}:${randomUUID()}`, { pullRequestId: pull.id, userId });
     }
     return conflicts;
@@ -199,6 +218,7 @@ export async function mergePullRequest(userId: string, projectId: string, number
     engine: deps.engine ?? engineDeps(),
     uploadLink: deps.uploadLink ?? ((path: string) => signedUploadUrl(path)),
     move: deps.move ?? ((from: string, to: string) => moveBlob(from, to)),
+    discard: deps.discard ?? removeObjects,
   };
   await requireProjectRole(userId, projectId, "editor", db);
   const pull = await loadPull(db, projectId, number);

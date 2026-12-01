@@ -25,7 +25,8 @@ const subjectPolicies: Partial<Record<Action, Policy>> = {
   login: { limit: 10, window: "5 m", ms: 5 * 60_000 },
   resend: { limit: 3, window: "1 h", ms: 60 * 60_000 },
   recover: { limit: 3, window: "1 h", ms: 60 * 60_000 },
-  // Per user id: uploads and diffing are the expensive project routes.
+  // Per user id: uploads and diffing are the expensive project routes. `suggest` also covers the pull
+  // request changes view (an engine diff).
   commit: { limit: 60, window: "5 m", ms: 5 * 60_000 },
   suggest: { limit: 60, window: "5 m", ms: 5 * 60_000 },
   // Pull requests: opening is cheap but spammable; merging runs the score engine.

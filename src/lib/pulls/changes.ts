@@ -6,7 +6,7 @@ import type { PullChangesResponse } from "@/lib/api/contract";
 import { downloadBlob } from "@/lib/storage";
 import { diffSnapshots, engineDeps, type EngineDeps } from "@/lib/engine/scores";
 import { staffName } from "@/lib/suggestions/engine";
-import { readMusicXml } from "@/lib/suggestions/musicxml";
+import { readMusicXml, staffNames } from "@/lib/suggestions/musicxml";
 import { loadPull } from "./service";
 import { branchHead, mergeBase, primaryOf, toSnapshot, treeOf } from "./trees";
 
@@ -48,7 +48,8 @@ export async function pullChanges(userId: string, projectId: string, number: num
   // Part names come from the head's MusicXML; without them changes still carry staff numbers.
   const primary = primaryOf(headTree)!;
   const bytes = await download(primary.storagePath).catch(() => undefined);
-  const partNames = bytes ? [...(readMusicXml(bytes)?.parts.values() ?? [])] : [];
-  const changes = diff.value.changes.map((c) => ({ ...c, partName: c.staff ? (partNames.length ? staffName(c.staff, partNames) : null) : null }));
+  const outline = bytes ? readMusicXml(bytes) : null;
+  const names = outline ? staffNames(outline) : [];
+  const changes = diff.value.changes.map((c) => ({ ...c, partName: c.staff && names.length ? staffName(c.staff, names) : null }));
   return response("structural_diff", changes, diff.value.truncated);
 }

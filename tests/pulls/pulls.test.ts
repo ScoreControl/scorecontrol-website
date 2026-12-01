@@ -17,6 +17,7 @@ vi.mock("@/lib/storage", () => ({
   signedDownloadUrl: async (path: string) => `https://storage.test/${path}`,
   signedUploadUrl: async (path: string) => `https://storage.test/upload/${path}`,
   moveBlob: async () => {},
+  removeObjects: async (paths: string[]) => { for (const path of paths) state.objects.delete(path); },
 }));
 import { createProject, setBranchArchived } from "@/lib/projects/service";
 import { createCommit } from "@/lib/projects/commit";
@@ -111,6 +112,15 @@ describe("planning a merge", () => {
     expect(planMerge(base, [file("s.xml", "s2", "PRIMARY")], theirs).scoreConflict).toBe(true);
   });
 
+  it("flags a path that is the score on one side and an ordinary file on the other, instead of keeping it twice", () => {
+    const mscz = (sha: string, role: TreeFile["role"]): TreeFile =>
+      ({ path: "x.mscz", sha256: sha, role, format: role === "ATTACHMENT" ? "OTHER" : "MSCZ", blobId: `x:${sha}`, storagePath: `p/${sha}` });
+    const base = [file("s.xml", "s0", "PRIMARY")];
+    const plan = planMerge(base, [file("s.xml", "s0", "PRIMARY"), mscz("n1", "NATIVE")], [file("s.xml", "s0", "PRIMARY"), mscz("a1", "ATTACHMENT")]);
+    expect(plan.conflicts).toEqual([expect.objectContaining({ key: "file:x.mscz", layer: "file", ours: "score file", theirs: "added" })]);
+    expect(new Set(plan.files.map((f) => f.path)).size).toBe(plan.files.length);
+  });
+
   it("makes conflict keys unique when several share a bar", () => {
     const c = overlappingChanges([note("3", "E4")], [note("3", "F4")])[0];
     expect(withUniqueKeys([c, c, { ...c, key: "file:x" }, c]).map((x) => x.key)).toEqual(["notation:1:3", "notation:1:3#2", "file:x", "notation:1:3#3"]);
@@ -169,6 +179,26 @@ describe("pull requests", () => {
     expect(await failure(mergePullRequest(viewer, id, 2, { db }))).toBe("403 FORBIDDEN");
   });
 
+  it("refuse a fast-forward when the target moved after the merge was planned", async () => {
+    const id = await project();
+    const c1 = await commit(id, "main", null, score(["a"]));
+    await commit(id, "main", c1.hash, score(["b"]), "feature");
+    await open(id, "feature");
+    const real = db.$transaction.bind(db);
+    let late: string | undefined;
+    const spy = vi.spyOn(db, "$transaction").mockImplementationOnce((async (fn: (tx: unknown) => Promise<unknown>) => {
+      late = (await commit(id, "main", c1.hash, score(["z"]))).hash;
+      return real(fn as never);
+    }) as never);
+    try {
+      expect(await errorOf(mergePullRequest(owner, id, 1, { db }))).toMatchObject({ code: "STALE_PARENT", details: { branch: "main" } });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await headHash(id, "main")).toBe(late);
+    expect((await getPullRequest(owner, id, 1, db)).pullRequest.status).toBe("open");
+  });
+
   it("merge other files by path without the engine when only one side changed the score", async () => {
     const id = await project();
     const notes = (s: string): FileSpec => ({ path: "notes.txt", bytes: text(s), role: "attachment", format: "OTHER" });
@@ -207,6 +237,26 @@ describe("pull requests", () => {
     const files = await db.commitFile.findMany({ where: { commit: { hash: result.commit.hash } }, select: { path: true, role: true, blob: { select: { sha256: true, format: true, sizeBytes: true } } } });
     // The merged .mscz is the score now; the stale MusicXML is gone.
     expect(files).toEqual([{ path: "etude.mscz", role: "PRIMARY", blob: { sha256: mergedSha, format: "MSCZ", sizeBytes: 1234 } }]);
+  });
+
+  it("let the engine merge again when the common ancestor is an engine merge commit (its .mscz is the primary)", async () => {
+    const id = await project();
+    const c1 = await commit(id, "main", null, score(["a", "b"], "base"));
+    await commit(id, "main", c1.hash, score(["A", "b"], "theirs"), "feature");
+    await commit(id, "main", c1.hash, score(["a", "B"], "ours"));
+    await open(id, "feature");
+    const firstSha = "e".repeat(64);
+    const ok = (sha: string) => fakeEngine({ merge: () => ({ ok: true, value: { engine: "test", success: true, stats: {}, conflicts: [], merged: { sha256: sha, size: 10 } } }) });
+    const first = await mergePullRequest(owner, id, 1, { db, engine: ok(firstSha).deps, move: async () => {}, uploadLink: async (p) => p });
+
+    // Both sides build on the merge commit before the plugin has committed a fresh MusicXML.
+    await commit(id, "main", first.commit.hash, score(["x", "B"], "theirs2"), "feature2");
+    await commit(id, "main", first.commit.hash, score(["A", "y"], "ours2"));
+    await open(id, "feature2");
+    const second = ok("d".repeat(64));
+    const result = await mergePullRequest(owner, id, 2, { db, engine: second.deps, move: async () => {}, uploadLink: async (p) => p });
+    expect(result.fastForward).toBe(false);
+    expect(second.engine.merge).toHaveBeenCalledWith(expect.objectContaining({ baseUrl: `https://storage.test/${id}/${firstSha}` }), expect.anything());
   });
 
   it("store the engine's conflicts, answer 409, and get Claude's notes from the background job", async () => {
@@ -327,6 +377,28 @@ describe("pull requests", () => {
     expect(await notesJobs(id)).toBe(1);
   });
 
+  it("drop notes when the heads change, and let a pending notes job cover the new set", async () => {
+    const { id } = await divergedWithNatives();
+    const engine = conflicted([engineConflict(1)]);
+    const merge = () => errorOf(mergePullRequest(owner, id, 1, { db, engine: engine.deps, uploadLink: async (p) => p }));
+    await merge();
+    const { rows: [job] } = await pg.query<{ payload: unknown }>("select j.payload from jobs j join pull_requests p on j.payload->>'pullRequestId' = p.id::text where p.project_id = $1 and j.kind = 'CONFLICT_NOTES'", [id]);
+    const generate = vi.fn(async () => ({ ok: true, output: { notes: [{ key: "notation:1:1", note: "Old." }] } })) as unknown as Generate;
+    await explainConflicts(job.payload, { db, attempt: 1, lastAttempt: false }, generate);
+    await pg.query("update jobs j set status = 'DONE' from pull_requests p where j.payload->>'pullRequestId' = p.id::text and p.project_id = $1", [id]);
+
+    // A new source commit: the same key may now name a different clash, so the old note must not stick.
+    const h1 = await headHash(id, "feature");
+    const h2 = (await commit(id, "feature", h1!, score(["Z"], "later"))).hash;
+    const again = await merge();
+    expect((again!.details as { conflicts: { note: string | null }[] }).conflicts.map((c) => c.note)).toEqual([null]);
+    expect(await notesJobs(id)).toBe(2);
+    // While that job is still pending, newer heads don't queue a third: it explains whatever set is stored when it runs.
+    await commit(id, "feature", h2, score(["Y"], "later2"));
+    await merge();
+    expect(await notesJobs(id)).toBe(2);
+  });
+
   it("report file conflicts together with score conflicts, and even when the score can't be merged", async () => {
     const id = await project();
     const txt = (s: string): FileSpec => ({ path: "notes.txt", bytes: text(s), role: "attachment", format: "OTHER" });
@@ -349,10 +421,23 @@ describe("pull requests", () => {
     const { id } = await divergedWithNatives();
     const silent = fakeEngine({ merge: () => ({ ok: true, value: { engine: "test", success: false, stats: {}, conflicts: [], merged: null } }) });
     expect(await errorOf(mergePullRequest(owner, id, 1, { db, engine: silent.deps, uploadLink: async (p) => p })))
-      .toMatchObject({ status: 500, code: "INTERNAL_ERROR", details: { engine: "it reported a failed merge without any conflicts" } });
+      .toMatchObject({ status: 500, code: "INTERNAL_ERROR", details: { engine: "It reported a failed merge without any conflicts." } });
     const rejected = fakeEngine({ merge: () => ({ ok: false, reason: "invalid", message: "Storage refused the download of base.mscz: HTTP 400" }) });
     expect(await errorOf(mergePullRequest(owner, id, 1, { db, engine: rejected.deps, uploadLink: async (p) => p })))
       .toMatchObject({ status: 500, details: { engine: "Storage refused the download of base.mscz: HTTP 400" } });
+
+    // Python internals stay in details for developers; the message is for musicians.
+    const crashed = fakeEngine({ merge: () => ({ ok: false, reason: "unavailable", message: "FileNotFoundError: /tmp/tmpk3j2/merged.mscz" }) });
+    const crash = await errorOf(mergePullRequest(owner, id, 1, { db, engine: crashed.deps, uploadLink: async (p) => p }));
+    expect(crash).toMatchObject({ status: 503, code: "SERVICE_UNAVAILABLE", details: { engine: "FileNotFoundError: /tmp/tmpk3j2/merged.mscz" } });
+    expect((crash as unknown as Error).message).not.toContain("/tmp/");
+
+    // A corrupt file won't merge on a retry, so it's a manual merge, not "try again"; the unused upload is discarded.
+    const unreadable = fakeEngine({ merge: () => ({ ok: false, reason: "invalid", code: "UNREADABLE_SCORE", message: "The target's .mscz has no score inside." }) });
+    const discard = vi.fn(async () => {});
+    expect(await errorOf(mergePullRequest(owner, id, 1, { db, engine: unreadable.deps, uploadLink: async (p) => p, discard })))
+      .toMatchObject({ status: 409, code: "NEEDS_MANUAL_MERGE", details: { engine: "The target's .mscz has no score inside." } });
+    expect(discard).toHaveBeenCalledWith([expect.stringMatching(new RegExp(`^${id}/tmp/merge-`))]);
   });
 
   it("refuse to merge when the source branch moved while the engine worked", async () => {

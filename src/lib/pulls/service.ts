@@ -8,7 +8,7 @@ import {
   pullConflictSchema, type createPullRequestSchema, type PullConflict, type PullRequest, type pullListQuerySchema, type updatePullRequestSchema,
 } from "@/lib/api/contract";
 
-// Section 10 of docs/api-contract.md: open, list, view, edit, close, and reopen pull requests.
+// Section 9b of docs/api-contract.md: open, list, view, edit, close, and reopen pull requests.
 // Merging is in ./merge.ts.
 
 type Db = PrismaClient;

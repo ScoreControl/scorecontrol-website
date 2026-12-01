@@ -6,7 +6,8 @@ host (NEXT_PUBLIC_SUPABASE_URL) and redirects are refused, so a leaked secret ca
 into a fetcher of any URL.
 
 Storage answers map to stable codes: a 3xx or 4xx (redirect, expired link, missing object) is STORAGE_REJECTED (422, not
-worth retrying); a network error or 5xx is STORAGE_UNAVAILABLE (502, retryable).
+worth retrying); a network error or 5xx is STORAGE_UNAVAILABLE (502, retryable). A file that isn't a readable
+score is UNREADABLE_SCORE (422); any other crash is ENGINE_FAILED (500, with the trace in the function logs).
 """
 
 from __future__ import annotations
@@ -15,13 +16,17 @@ import hashlib
 import hmac
 import json
 import os
+import sys
 import tempfile
+import traceback
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse
+
+from .core import UnreadableScore
 
 MAX_BODY_BYTES = 64 * 1024
 MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -150,7 +155,10 @@ def make_handler(action: Action) -> type[BaseHTTPRequestHandler]:
                     self._send(200, action(body, Path(tmp)))
             except EngineError as error:
                 self._error(error)
+            except UnreadableScore as error:
+                self._error(EngineError(422, "UNREADABLE_SCORE", str(error)[:300]))
             except Exception as error:  # noqa: BLE001 (any engine crash becomes a clean 500 for the website)
+                traceback.print_exc(file=sys.stderr)  # the full trace goes to the function logs
                 self._error(EngineError(500, "ENGINE_FAILED", f"{type(error).__name__}: {error}"[:300]))
 
         def do_GET(self) -> None:  # noqa: N802

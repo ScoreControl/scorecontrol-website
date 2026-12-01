@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { editedFromEngine, engineLines } from "@/lib/suggestions/engine";
 import { diffSuggestion } from "@/lib/suggestions/rules";
+import { readMusicXml, staffNames } from "@/lib/suggestions/musicxml";
 import { describeChange } from "@/lib/suggestions/llm";
 import type { EngineChange } from "@/lib/engine/schema";
 
@@ -18,6 +19,15 @@ describe("engine changes for the writers", () => {
     expect(editedFromEngine(changes, ["Violin", "Cello"])).toEqual([
       { name: "Violin", measures: ["2", "3"] }, { name: "staff 3", measures: ["5"] },
     ]);
+  });
+
+  it("numbers staves like the engine: a piano's two staves come before the next part", () => {
+    // music21 (and so the engine) counts Piano's staves as 1 and 2, which makes Violin staff 3.
+    const outline = readMusicXml(new TextEncoder().encode(
+      `<score-partwise><part-list><score-part id="P1"><part-name>Piano</part-name></score-part><score-part id="P2"><part-name>Violin</part-name></score-part></part-list>` +
+      `<part id="P1"><measure number="1"><attributes><staves>2</staves></attributes></measure></part><part id="P2"><measure number="1"/></part></score-partwise>`))!;
+    expect(staffNames(outline)).toEqual(["Piano (staff 1)", "Piano (staff 2)", "Violin"]);
+    expect(editedFromEngine([change("4", 2), change("4", 3)], staffNames(outline)).map((e) => e.name)).toEqual(["Piano (staff 2)", "Violin"]);
   });
 
   it("writes one line per change within a budget", () => {
