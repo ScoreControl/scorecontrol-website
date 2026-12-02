@@ -1,56 +1,209 @@
 import Link from "next/link";
+import SiteLayout from "./components/SiteLayout";
+import ProjectsDashboard from "@/components/projects/ProjectsDashboard";
 import { getCurrentUser } from "@/lib/auth/user";
 
-import LogoutButton from "../app/components/Logoutbutton";
-
-import SiteLayout from "../app/components/SiteLayout";
+function HeroDiffSvg() {
+  return (
+    <svg
+      viewBox="0 0 440 165"
+      role="img"
+      aria-label="Measure 12, alto: C4 quarter note changed to E4 quarter note"
+      className="h-auto w-full max-w-[520px]"
+    >
+      <text
+        x="30"
+        y="14"
+        style={{
+          font: "500 11px var(--font-mono), monospace",
+          fill: "var(--ink-3)",
+        }}
+      >
+        measure 12 — alto voice
+      </text>
+      {[40, 52, 64, 76, 88].map((y) => (
+        <line
+          key={y}
+          x1="30"
+          x2="430"
+          y1={y}
+          y2={y}
+          style={{ stroke: "var(--staff)", strokeWidth: 1.2 }}
+        />
+      ))}
+      <text
+        x="8"
+        y="70"
+        style={{
+          font: "600 18px var(--font-mono), monospace",
+          fill: "var(--add)",
+        }}
+      >
+        +
+      </text>
+      <text
+        x="9"
+        y="96"
+        style={{
+          font: "600 18px var(--font-mono), monospace",
+          fill: "var(--del)",
+        }}
+      >
+        −
+      </text>
+      <line
+        x1="118"
+        x2="134"
+        y1="100"
+        y2="100"
+        style={{ stroke: "var(--del)", strokeWidth: 1.4 }}
+      />
+      <ellipse
+        cx="128"
+        cy="100"
+        rx="7.5"
+        ry="5.4"
+        transform="rotate(-20 128 100)"
+        style={{ fill: "var(--del)" }}
+      />
+      <line
+        x1="135"
+        x2="135"
+        y1="99"
+        y2="58"
+        style={{ stroke: "var(--del)", strokeWidth: 1.6 }}
+      />
+      <ellipse
+        cx="300"
+        cy="88"
+        rx="7.5"
+        ry="5.4"
+        transform="rotate(-20 300 88)"
+        style={{ fill: "var(--add)" }}
+      />
+      <line
+        x1="307"
+        x2="307"
+        y1="87"
+        y2="46"
+        style={{ stroke: "var(--add)", strokeWidth: 1.6 }}
+      />
+      <path
+        d="M158 70 Q215 40 272 66"
+        fill="none"
+        style={{ stroke: "var(--brass)", strokeWidth: 1.8 }}
+      />
+      <path
+        d="M272 66 l-9 -5 m9 5 l-8 6"
+        fill="none"
+        style={{ stroke: "var(--brass)", strokeWidth: 1.8 }}
+      />
+      <text
+        x="96"
+        y="132"
+        style={{
+          font: "500 11px var(--font-mono), monospace",
+          fill: "var(--del)",
+        }}
+      >
+        v1: C4, quarter note
+      </text>
+      <text
+        x="262"
+        y="132"
+        style={{
+          font: "500 11px var(--font-mono), monospace",
+          fill: "var(--add)",
+        }}
+      >
+        v2: E4, quarter note
+      </text>
+    </svg>
+  );
+}
 
 export default async function Home() {
   const user = await getCurrentUser();
 
-  return (
-    <SiteLayout>
-       <div className="flex min-h-screen flex-col items-center bg-[#f6f8fa] px-4 py-10 text-[#1f2328]">
-          <Link href="/" className="mb-6 text-2xl font-semibold tracking-tight">
-            ScoreControl
-          </Link>
-    
-          <h1 className="mb-5 text-2xl font-normal">
-            hello! we currently havent made a design page or a main page, so this is here temporarily! :D
-          </h1>
+  if (user) {
+    return (
+      <SiteLayout user={user}>
+        <ProjectsDashboard user={user} />
+      </SiteLayout>
+    );
+  }
 
-          { user ? (
-            <>
-              <p> You are signed in! </p>
-              <p className="text-sm"> useremail: {user.email}</p>
-              <p className="text-sm"> username: {user.username ?? "Not set :("}</p>
-            </>
-          ) : (
-            <>
-              <p> You are not signed in!</p>
-              <p className="text-sm"> sign in. now. the button is right there.</p>
-            </>
-          ) 
-          }
-         
-    
-          <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          { !user ? (<Link
-            href="/login"
-            className="rounded-lg bg-blue-600 px-6 py-3 text-white hover:bg-blue-700"
-          >
-            Log In
-          </Link>) : (
-            <LogoutButton />
-          )}
+  return (
+    <SiteLayout user={null} padded={false}>
+      <div className="border-b border-[var(--line)] bg-white">
+        <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-14 lg:grid-cols-12 lg:py-20">
+          <div className="lg:col-span-7">
+            <div className="eyebrow">Version control for musical arrangement</div>
+            <h1 className="mt-2 text-5xl font-bold tracking-tight text-[var(--ink)] sm:text-6xl">
+              ScoreControl
+            </h1>
+            <p className="mt-4 max-w-xl font-display text-xl italic leading-relaxed text-[var(--ink-2)]">
+              See exactly which measures changed, merge what can be merged, and
+              decide the one note it can&apos;t.
+            </p>
+            <div className="mt-8 flex flex-wrap items-center gap-3">
+              <Link
+                href="/signup"
+                className="rounded-lg bg-secondary px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-secondary/90"
+              >
+                Create an Account
+              </Link>
+              <Link
+                href="/login"
+                className="rounded-lg border border-[var(--line)] bg-white px-5 py-2.5 text-sm font-semibold text-[var(--ink)] transition hover:border-primary"
+              >
+                Sign In
+              </Link>
+            </div>
+          </div>
+
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface-2)] p-6 shadow-sm lg:col-span-5">
+            <HeroDiffSvg />
+          </div>
         </div>
-    
-          <footer className="mt-10 flex flex-wrap justify-center gap-x-4 gap-y-2 text-xs text-[#59636e]">
-            <a href="#" className="hover:text-[#0969da]">Terms</a>
-            <a href="#" className="hover:text-[#0969da]">Privacy</a>
-            <a href="#" className="hover:text-[#0969da]">Contact</a>
-          </footer>
+      </div>
+
+      <section className="mx-auto max-w-6xl px-6 py-12">
+        <div className="grid gap-5 md:grid-cols-3">
+          <div className="rounded-xl border border-[var(--line)] bg-white p-6">
+            <div className="eyebrow">Semantic Diffs</div>
+            <h2 className="mt-2 text-xl font-semibold text-[var(--ink)]">
+              Measure-by-measure clarity
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
+              Powered by musicdiff, compare MusicXML and MuseScore revisions by
+              part, staff, measure, beat, dynamics, and instrumentation.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--line)] bg-white p-6">
+            <div className="eyebrow">3-Way Merging</div>
+            <h2 className="mt-2 text-xl font-semibold text-[var(--ink)]">
+              Branch &amp; merge with confidence
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
+              Combine independent edits across voices automatically via pull
+              requests, and inspect plain-language AI conflict explanations when
+              two arrangers touch the same bar.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--line)] bg-white p-6">
+            <div className="eyebrow">MuseScore 4 + Web</div>
+            <h2 className="mt-2 text-xl font-semibold text-[var(--ink)]">
+              Commit from your notation editor
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
+              Push snapshots directly from the ScoreControl MuseScore plugin,
+              preview rendered sheet music in the browser, and collaborate with
+              role-based access.
+            </p>
+          </div>
         </div>
+      </section>
     </SiteLayout>
   );
 }

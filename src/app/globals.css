@@ -1,8 +1,29 @@
 @import "tailwindcss";
 
 :root {
-  --background: #ffffff;
-  --foreground: #171717;
+  --background: #eef1f6;
+  --foreground: #141b34;
+  --bg: #eef1f6;
+  --surface: #ffffff;
+  --surface-2: #f5f7fb;
+  --ink: #141b34;
+  --ink-2: #4a5573;
+  --ink-3: #7a85a3;
+  --line: #d5dbe8;
+  --line-2: #e4e8f1;
+  --accent: #3E537E;
+  --accent-ink: #ffffff;
+  --accent-soft: #e3ecf5;
+  --brass: #9a7326;
+  --brass-soft: #f4ead2;
+  --add: #1b7a43;
+  --add-bg: #def3e6;
+  --del: #b3262e;
+  --del-bg: #fde7e8;
+  --conf: #a86408;
+  --conf-bg: #fdeed0;
+  --staff: #2b3452;
+  --shadow: 0 1px 2px rgba(20, 27, 52, 0.06), 0 8px 24px rgba(20, 27, 52, 0.08);
 }
 
 @theme inline {
@@ -10,6 +31,7 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+  --font-display: var(--font-display);
 }
 
 @theme {
@@ -19,15 +41,63 @@
   --color-navbar-text: #C1DFF3;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
-  }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-sans), system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+h1,
+h2,
+h3 {
+  font-family: var(--font-display), Georgia, serif;
+  letter-spacing: -0.01em;
+}
+
+.eyebrow {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--brass);
+}
+
+.aibox {
+  background: var(--brass-soft);
+  border: 1px solid rgba(154, 115, 38, 0.25);
+  border-radius: 8px;
+  padding: 10px 12px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.hash {
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-2);
+  background: var(--surface-2);
+  border: 1px solid var(--line-2);
+  padding: 1px 6px;
+  border-radius: 4px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-family: var(--font-mono), ui-monospace, monospace;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--surface);
+  white-space: nowrap;
+}
+
+.tsvg {
+  background-image: radial-gradient(var(--line) 1px, transparent 1px);
+  background-size: 24px 24px;
 }

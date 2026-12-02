@@ -52,7 +52,7 @@ export default function SignupPage() {
         return;
       }
 
-      router.push("/");
+      router.push("/projects");
       router.refresh();
     } catch {
       setError("Could not connect. Please try again.");
@@ -78,11 +78,10 @@ export default function SignupPage() {
         </h1>
 
         <p className="mt-3 text-center text-sm text-secondary">
-          Start your music development journey today.
+          Start your music version control journey today.
         </p>
 
         <div className="relative isolate mt-8 flex w-full justify-center py-6 sm:mt-10 sm:py-10">
-          {/* Decorative music graphic */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 -z-10 flex items-center justify-center overflow-hidden"
@@ -105,13 +104,10 @@ export default function SignupPage() {
           <form
             onSubmit={handleSubmit}
             aria-busy={loading}
-            className="w-full max-w-[360px] space-y-6 rounded-3xl bg-white px-6 py-8 text-[#1f2328] shadow-[0_16px_32px_rgba(0,0,0,0.18)] sm:px-8 sm:py-10"
+            className="w-full max-w-[380px] space-y-5 rounded-3xl bg-white px-6 py-8 text-[#1f2328] shadow-[0_16px_32px_rgba(0,0,0,0.18)] sm:px-8 sm:py-10"
           >
             <div>
-              <label
-                htmlFor="email"
-                className="mb-2 block text-sm font-medium"
-              >
+              <label htmlFor="email" className="mb-2 block text-sm font-medium">
                 Email
               </label>
 
@@ -155,7 +151,7 @@ export default function SignupPage() {
                 id="password-help"
                 className="mt-2 text-xs leading-5 text-gray-600"
               >
-                Use a strong password to protect your account.
+                Use at least 8 characters to protect your account.
               </p>
             </div>
 
@@ -202,24 +198,6 @@ export default function SignupPage() {
               {loading ? "Creating account..." : "Create Account"}
             </button>
 
-            <p className="text-xs leading-5 text-gray-600">
-              By creating an account, you agree to our{" "}
-              <a
-                href="#"
-                className="text-secondary underline underline-offset-2"
-              >
-                Terms of Service
-              </a>{" "}
-              and{" "}
-              <a
-                href="#"
-                className="text-secondary underline underline-offset-2"
-              >
-                Privacy Policy
-              </a>
-              .
-            </p>
-
             <p className="text-center text-xs leading-6">
               Already have an account?{" "}
               <Link
@@ -232,17 +210,13 @@ export default function SignupPage() {
           </form>
         </div>
 
-        <footer className="mt-12 flex items-center justify-center gap-4 text-sm font-semibold text-secondary sm:gap-6 sm:text-base">
-          <Link href="/about" className="hover:underline">
-            About
+        <footer className="mt-10 flex items-center justify-center gap-4 text-sm font-semibold text-secondary sm:gap-6">
+          <Link href="/" className="hover:underline">
+            Home
           </Link>
           <span aria-hidden="true">|</span>
-          <Link href="/explore" className="hover:underline">
-            Explore
-          </Link>
-          <span aria-hidden="true">|</span>
-          <Link href="/contact" className="hover:underline">
-            Contact
+          <Link href="/login" className="hover:underline">
+            Sign In
           </Link>
         </footer>
       </section>
