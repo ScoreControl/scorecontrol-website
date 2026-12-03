@@ -1,0 +1,14 @@
+import type { NextRequest } from "next/server";
+import { enforceSubjectLimit } from "@/lib/auth/rate-limit";
+import { apiJson, withApiRoute } from "@/lib/api/route";
+import { commitDiff } from "@/lib/projects/commit-diff";
+
+export const GET = (
+  request: NextRequest,
+  { params }: { params: Promise<{ id: string; hash: string }> },
+) =>
+  withApiRoute(request, async (caller) => {
+    const { id, hash } = await params;
+    await enforceSubjectLimit("suggest", caller.id);
+    return apiJson(await commitDiff(caller.id, id, hash));
+  });

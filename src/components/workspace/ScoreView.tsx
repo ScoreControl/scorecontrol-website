@@ -1,12 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   apiFetch,
   ApiClientError,
   type CommitDetail,
   type ProjectRole,
+  type PullChangesResponse,
+  type ScoreChange,
 } from "@/lib/ui/api";
+
+type CommitDiffData = {
+  parentHash: string | null;
+  commitHash: string;
+  files: PullChangesResponse["files"];
+  score: PullChangesResponse["score"];
+};
 import {
   avatarInfo,
   branchColor,
@@ -44,7 +53,15 @@ export default function ScoreView({
     part: string;
     measure: number;
   } | null>(null);
+  const [viewMode, setViewMode] = useState<"score" | "diff">("score");
+  const [diffLoadedKey, setDiffLoadedKey] = useState("");
+  const [diffData, setDiffData] = useState<CommitDiffData | null>(null);
+  const [parentCommit, setParentCommit] = useState<CommitDetail | null>(null);
+  const [diffError, setDiffError] = useState("");
+  const [diffDisplay, setDiffDisplay] = useState<"split" | "list">("split");
+  const [focusedMeasure, setFocusedMeasure] = useState<number | "all">("all");
   const loading = loadedKey !== fetchKey;
+  const diffLoading = viewMode === "diff" && diffLoadedKey !== fetchKey;
 
   useEffect(() => {
     let active = true;
@@ -57,6 +74,11 @@ export default function ScoreView({
           setCommit(res.commit);
           setError("");
           setSelectedMeasure(null);
+          setViewMode("score");
+          setDiffData(null);
+          setParentCommit(null);
+          setDiffError("");
+          setFocusedMeasure("all");
           setLoadedKey(fetchKey);
         }
       } catch (err) {
@@ -75,6 +97,73 @@ export default function ScoreView({
       active = false;
     };
   }, [projectId, commitHash, fetchKey]);
+
+  const parentHash = commit?.parents[0] ?? null;
+
+  useEffect(() => {
+    if (viewMode !== "diff" || !parentHash || diffLoadedKey === fetchKey) return;
+    let active = true;
+    (async () => {
+      try {
+        const [dRes, pRes] = await Promise.all([
+          apiFetch<CommitDiffData>(
+            `/api/projects/${projectId}/commits/${commitHash}/diff`,
+          ),
+          apiFetch<{ commit: CommitDetail }>(
+            `/api/projects/${projectId}/commits/${parentHash}`,
+          ).catch(() => null),
+        ]);
+        if (!active) return;
+        setDiffData(dRes);
+        setParentCommit(pRes?.commit ?? null);
+        setDiffError("");
+        const firstM = dRes.score.changes
+          .map((c) => (c.measure ? Number.parseInt(c.measure, 10) : Number.NaN))
+          .find((n) => Number.isFinite(n) && n > 0);
+        setFocusedMeasure(firstM ?? "all");
+        setDiffLoadedKey(fetchKey);
+      } catch (err) {
+        if (!active) return;
+        setDiffError(
+          err instanceof ApiClientError
+            ? err.message
+            : "Could not load diff from parent commit.",
+        );
+        setDiffLoadedKey(fetchKey);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [viewMode, parentHash, projectId, commitHash, fetchKey, diffLoadedKey]);
+
+  const changedMeasures = useMemo(() => {
+    const nums = new Set<number>();
+    for (const ch of diffData?.score.changes ?? []) {
+      const parsed = ch.measure ? Number.parseInt(ch.measure, 10) : Number.NaN;
+      if (Number.isFinite(parsed) && parsed > 0) nums.add(parsed);
+    }
+    return Array.from(nums).sort((a, b) => a - b);
+  }, [diffData]);
+
+  const changedMeasureSet = useMemo(
+    () => new Set(changedMeasures),
+    [changedMeasures],
+  );
+
+  const groupedDiffChanges = useMemo(() => {
+    const groups = new Map<string, ScoreChange[]>();
+    for (const ch of diffData?.score.changes ?? []) {
+      const mLabel = ch.measure ? `Measure ${ch.measure}` : "Score-level";
+      const sLabel =
+        ch.partName ?? (ch.staff && ch.staff > 0 ? `Staff ${ch.staff}` : "All");
+      const key = `${mLabel} · ${sLabel}`;
+      const arr = groups.get(key) ?? [];
+      arr.push(ch);
+      groups.set(key, arr);
+    }
+    return Array.from(groups.entries());
+  }, [diffData]);
 
   if (loading) {
     return (
@@ -112,6 +201,14 @@ export default function ScoreView({
     null;
   const nativeFile =
     commit.files.find((f) => f.format === "MSCZ" || f.format === "MSCX") ?? null;
+  const parentMusicXmlFile =
+    parentCommit?.files.find(
+      (f) => f.role === "primary" && (f.format === "MUSICXML" || f.format === "MXL"),
+    ) ??
+    parentCommit?.files.find((f) => f.format === "MUSICXML" || f.format === "MXL") ??
+    null;
+  const canVisualDiff = Boolean(parentMusicXmlFile && musicXmlFile);
+  const activeDiffMeasure = focusedMeasure === "all" ? null : focusedMeasure;
 
   return (
     <div className="space-y-5">
@@ -143,8 +240,234 @@ export default function ScoreView({
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
-        <div>
-          {musicXmlFile ? (
+        <div className="space-y-3">
+          {parentHash && (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex rounded-lg border border-[var(--line)] bg-white p-1 text-xs font-medium">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("score")}
+                  className={`rounded-md px-3 py-1.5 transition ${
+                    viewMode === "score"
+                      ? "bg-secondary font-semibold text-white"
+                      : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  Full Score
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("diff")}
+                  className={`rounded-md px-3 py-1.5 transition ${
+                    viewMode === "diff"
+                      ? "bg-secondary font-semibold text-white"
+                      : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                  }`}
+                >
+                  Diff from previous ({parentHash.slice(0, 7)})
+                </button>
+              </div>
+              {viewMode === "diff" && diffData && canVisualDiff && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDiffDisplay("split")}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                      diffDisplay === "split"
+                        ? "border-secondary bg-[var(--accent-soft)] text-secondary"
+                        : "border-[var(--line)] bg-white"
+                    }`}
+                  >
+                    Visual diff
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDiffDisplay("list")}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                      diffDisplay === "list"
+                        ? "border-secondary bg-[var(--accent-soft)] text-secondary"
+                        : "border-[var(--line)] bg-white"
+                    }`}
+                  >
+                    Changes list ({diffData.score.changes.length})
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+
+          {viewMode === "diff" && parentHash ? (
+            diffLoading ? (
+              <div className="h-72 animate-pulse rounded-xl border border-[var(--line)] bg-white" />
+            ) : diffError || !diffData ? (
+              <div className="rounded-xl border border-[var(--del)]/30 bg-[var(--del-bg)] p-5 text-sm text-[var(--del)]">
+                {diffError || "Could not load diff."}
+              </div>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] bg-white px-4 py-2.5 text-xs">
+                  <span className="font-semibold">
+                    {diffData.score.changes.length} musical change
+                    {diffData.score.changes.length === 1 ? "" : "s"}
+                  </span>
+                  <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)]">
+                    basis: {diffData.score.basis}
+                  </span>
+                  {diffData.files.added.map((f) => (
+                    <span
+                      key={`a-${f}`}
+                      className="rounded bg-[var(--add-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--add)]"
+                    >
+                      + {f}
+                    </span>
+                  ))}
+                  {diffData.files.changed.map((f) => (
+                    <span
+                      key={`c-${f}`}
+                      className="rounded bg-[var(--brass-soft)] px-2 py-0.5 font-mono text-[11px] text-[var(--brass)]"
+                    >
+                      ~ {f}
+                    </span>
+                  ))}
+                  {diffData.files.removed.map((f) => (
+                    <span
+                      key={`r-${f}`}
+                      className="rounded bg-[var(--del-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--del)]"
+                    >
+                      − {f}
+                    </span>
+                  ))}
+                </div>
+
+                {diffDisplay === "split" && canVisualDiff && parentMusicXmlFile && musicXmlFile ? (
+                  <div className="space-y-3">
+                    {changedMeasures.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-4 py-2 text-xs">
+                        <span className="mr-1 font-mono text-[11px] font-semibold uppercase text-[var(--ink-2)]">
+                          Changed bars:
+                        </span>
+                        {changedMeasures.map((m) => (
+                          <button
+                            key={m}
+                            type="button"
+                            onClick={() => setFocusedMeasure(m)}
+                            className={`rounded px-2 py-0.5 font-mono text-[11px] transition ${
+                              focusedMeasure === m
+                                ? "bg-secondary font-semibold text-white"
+                                : "border border-[var(--line)] bg-[var(--surface-2)] hover:border-secondary"
+                            }`}
+                          >
+                            m.{m}
+                          </button>
+                        ))}
+                        <button
+                          type="button"
+                          onClick={() => setFocusedMeasure("all")}
+                          className={`ml-auto rounded px-2.5 py-0.5 font-mono text-[11px] transition ${
+                            focusedMeasure === "all"
+                              ? "bg-secondary font-semibold text-white"
+                              : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-secondary"
+                          }`}
+                        >
+                          All pages
+                        </button>
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                      <div className="space-y-1.5">
+                        <div className="rounded-lg border border-[var(--del)]/30 bg-[var(--del-bg)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--del)]">
+                          − Previous ({parentHash.slice(0, 7)})
+                        </div>
+                        <ScoreSheetViewer
+                          projectId={projectId}
+                          sha256={parentMusicXmlFile.sha256}
+                          path={parentMusicXmlFile.path}
+                          highlightMeasures={changedMeasureSet}
+                          highlightTone="removed"
+                          fromMeasure={
+                            activeDiffMeasure !== null
+                              ? Math.max(1, activeDiffMeasure - 1)
+                              : undefined
+                          }
+                          toMeasure={
+                            activeDiffMeasure !== null
+                              ? activeDiffMeasure + 1
+                              : undefined
+                          }
+                          compact
+                        />
+                      </div>
+                      <div className="space-y-1.5">
+                        <div className="rounded-lg border border-[var(--add)]/30 bg-[var(--add-bg)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--add)]">
+                          + This commit ({commit.shortHash})
+                        </div>
+                        <ScoreSheetViewer
+                          projectId={projectId}
+                          sha256={musicXmlFile.sha256}
+                          path={musicXmlFile.path}
+                          highlightMeasures={changedMeasureSet}
+                          highlightTone="added"
+                          fromMeasure={
+                            activeDiffMeasure !== null
+                              ? Math.max(1, activeDiffMeasure - 1)
+                              : undefined
+                          }
+                          toMeasure={
+                            activeDiffMeasure !== null
+                              ? activeDiffMeasure + 1
+                              : undefined
+                          }
+                          compact
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ) : groupedDiffChanges.length === 0 ? (
+                  <div className="rounded-xl border border-[var(--line)] bg-white p-6 text-sm text-[var(--ink-2)]">
+                    {diffData.score.basis === "unavailable"
+                      ? "Structural musical diff is unavailable for this commit pair."
+                      : "No structural musical changes between the previous commit and this commit."}
+                  </div>
+                ) : (
+                  <div className="space-y-3">
+                    {groupedDiffChanges.map(([label, items]) => (
+                      <div
+                        key={label}
+                        className="overflow-hidden rounded-xl border border-[var(--line)] bg-white"
+                      >
+                        <div className="bg-[var(--accent-soft)] px-4 py-2 font-mono text-xs font-semibold text-secondary">
+                          @@ {label} @@
+                        </div>
+                        <div className="divide-y divide-[var(--line-2)]">
+                          {items.map((ch, idx) => (
+                            <div key={idx} className="text-xs">
+                              <div className="flex items-center justify-between bg-[var(--surface-2)] px-4 py-1.5 font-mono text-[11px] text-[var(--ink-2)]">
+                                <span>{ch.kind}</span>
+                                {ch.beat && <span>beat {ch.beat}</span>}
+                              </div>
+                              {ch.before && (
+                                <div className="flex gap-2 bg-[var(--del-bg)] px-4 py-1.5 font-mono text-[var(--del)]">
+                                  <span className="font-bold">−</span>
+                                  <span>{ch.before}</span>
+                                </div>
+                              )}
+                              {ch.after && (
+                                <div className="flex gap-2 bg-[var(--add-bg)] px-4 py-1.5 font-mono text-[var(--add)]">
+                                  <span className="font-bold">+</span>
+                                  <span>{ch.after}</span>
+                                </div>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )
+          ) : musicXmlFile ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-[var(--ink-2)]">
                 <span>Click any measure to inspect its coordinates.</span>

@@ -207,7 +207,12 @@ export default function ScoreSheetViewer({
   const containerRef = useRef<HTMLDivElement | null>(null);
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
   const playerRef = useRef<ScorePlayer | null>(null);
-  const [zoom, setZoom] = useState(compact ? 75 : 95);
+  const [zoom, setZoom] = useState(compact ? 58 : 70);
+  const [pageSize, setPageSize] = useState<number>(16); // 0 = All measures
+  const pageKey = `${projectId}:${sha256}:${pageSize}`;
+  const [pageState, setPageState] = useState({ key: pageKey, num: 1 });
+  const page = pageState.key === pageKey ? pageState.num : 1;
+  const setPage = (next: number) => setPageState({ key: pageKey, num: next });
   const [rendering, setRendering] = useState(true);
   const [error, setError] = useState("");
   const [meta, setMeta] = useState<{
@@ -219,6 +224,24 @@ export default function ScoreSheetViewer({
   const [playState, setPlayState] = useState<PlaybackState>("idle");
   const [playingMeasure, setPlayingMeasure] = useState<number | null>(null);
   const [playProgress, setPlayProgress] = useState(0);
+
+  const isExternallyBounded = fromMeasure !== undefined || toMeasure !== undefined;
+  const totalMeasures = meta?.measures ?? 0;
+  const totalPages =
+    !isExternallyBounded && pageSize > 0 && totalMeasures > 0
+      ? Math.max(1, Math.ceil(totalMeasures / pageSize))
+      : 1;
+  const safePage = Math.min(page, totalPages);
+  const effectiveFrom = isExternallyBounded
+    ? fromMeasure
+    : pageSize > 0
+      ? (safePage - 1) * pageSize + 1
+      : undefined;
+  const effectiveTo = isExternallyBounded
+    ? toMeasure
+    : pageSize > 0
+      ? Math.min(totalMeasures > 0 ? totalMeasures : safePage * pageSize, safePage * pageSize)
+      : undefined;
 
   useEffect(() => {
     const player = new ScorePlayer(({ state, currentMeasure, progress }) => {
@@ -279,8 +302,8 @@ export default function ScoreSheetViewer({
           drawCredits: false,
           drawPartNames: true,
           drawMeasureNumbers: true,
-          drawFromMeasureNumber: fromMeasure ?? 0,
-          drawUpToMeasureNumber: toMeasure ?? Number.MAX_SAFE_INTEGER,
+          drawFromMeasureNumber: effectiveFrom ?? 0,
+          drawUpToMeasureNumber: effectiveTo ?? Number.MAX_SAFE_INTEGER,
         });
         instance.Zoom = zoom / 100;
         osmdRef.current = instance;
@@ -309,7 +332,7 @@ export default function ScoreSheetViewer({
             onSelectMeasure?.(info);
           },
         );
-        const extracted = extractPlaybackEvents(instance, fromMeasure, toMeasure);
+        const extracted = extractPlaybackEvents(instance, effectiveFrom, effectiveTo);
         playerRef.current?.load(extracted);
         setHasAudio(extracted.events.length > 0);
         setRendering(false);
@@ -341,8 +364,8 @@ export default function ScoreSheetViewer({
     sha256,
     path,
     compact,
-    fromMeasure,
-    toMeasure,
+    effectiveFrom,
+    effectiveTo,
     zoom,
     highlightSet,
     highlightTone,
@@ -351,11 +374,13 @@ export default function ScoreSheetViewer({
   ]);
 
   const rangeLabel =
-    fromMeasure !== undefined && toMeasure !== undefined
-      ? `m.${fromMeasure}–${toMeasure}`
+    effectiveFrom !== undefined && effectiveTo !== undefined
+      ? `m.${effectiveFrom}–${effectiveTo}${totalMeasures > 0 ? ` of ${totalMeasures}` : ""}`
       : meta
         ? `${meta.measures} measure${meta.measures === 1 ? "" : "s"}`
         : null;
+
+  const showPagination = !isExternallyBounded && totalMeasures > 8;
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
@@ -427,7 +452,7 @@ export default function ScoreSheetViewer({
           <div className="flex items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setZoom((z) => Math.max(45, z - 10))}
+              onClick={() => setZoom((z) => Math.max(30, z - 10))}
               className="rounded border border-[var(--line)] bg-white px-2 py-0.5 hover:border-primary"
               aria-label="Zoom out"
             >
@@ -445,6 +470,50 @@ export default function ScoreSheetViewer({
           </div>
         </div>
       </div>
+      {showPagination && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-2)] bg-white px-4 py-1.5 font-mono text-[11px] text-[var(--ink-2)]">
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={safePage <= 1 || pageSize === 0}
+              onClick={() => setPage(Math.max(1, safePage - 1))}
+              className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 hover:border-secondary disabled:opacity-40"
+            >
+              ← Prev
+            </button>
+            <span className="px-1">
+              {pageSize === 0
+                ? `All ${totalMeasures} bars`
+                : `Page ${safePage} / ${totalPages} (m.${effectiveFrom}–${effectiveTo})`}
+            </span>
+            <button
+              type="button"
+              disabled={safePage >= totalPages || pageSize === 0}
+              onClick={() => setPage(Math.min(totalPages, safePage + 1))}
+              className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 hover:border-secondary disabled:opacity-40"
+            >
+              Next →
+            </button>
+          </div>
+          <div className="flex items-center gap-1">
+            <span className="text-[var(--ink-3)]">Bars/page:</span>
+            {[8, 16, 32, 0].map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={() => setPageSize(size)}
+                className={`rounded px-1.5 py-0.5 ${
+                  pageSize === size
+                    ? "bg-secondary font-semibold text-white"
+                    : "border border-[var(--line)] bg-white hover:border-secondary"
+                }`}
+              >
+                {size === 0 ? "All" : size}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {playState !== "idle" && (
         <div className="h-1 w-full bg-[var(--surface-2)]">
           <div
