@@ -31,4 +31,5 @@ def run(body: dict[str, Any], tmp: Path) -> dict[str, Any]:
     return result
 
 
-handler = make_handler(run)
+class handler(make_handler(run)):
+    pass
