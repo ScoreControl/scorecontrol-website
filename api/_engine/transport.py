@@ -21,6 +21,7 @@ import tempfile
 import traceback
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 from typing import Any, Callable
@@ -98,6 +99,13 @@ def download(url: str, directory: Path, name: str) -> Path:
         raise EngineError(413, "FILE_TOO_LARGE", f"{name} is over 25 MB.")
     path.write_bytes(data)
     return path
+
+
+def download_native(url: str, directory: Path, stem: str) -> Path:
+    """Downloads a MuseScore native score and gives it the .mscz or .mscx suffix matching its bytes."""
+    raw = download(url, directory, f"{stem}.native")
+    ext = ".mscz" if zipfile.is_zipfile(raw) else ".mscx"
+    return raw.rename(directory / f"{stem}{ext}")
 
 
 def upload(url: str, path: Path, content_type: str) -> None:

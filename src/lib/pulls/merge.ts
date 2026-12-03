@@ -138,8 +138,8 @@ async function mergeScore(projectId: string, base: TreeFile[], ours: TreeFile[],
       const storagePath = blobPath(projectId, merged.sha256);
       await deps.move(temp, storagePath);
       moved = true;
-      // The merged .mscz is the commit's score; the MusicXML from either side would be stale.
-      return { files: [{ path: no.path, sha256: merged.sha256, role: "PRIMARY", format: "MSCZ", storagePath, sizeBytes: merged.size }], conflicts: [] };
+      // The merged MuseScore file is the commit's score; the MusicXML from either side would be stale.
+      return { files: [{ path: no.path, sha256: merged.sha256, role: "PRIMARY", format: no.format, storagePath, sizeBytes: merged.size }], conflicts: [] };
     } finally {
       // Whatever the engine may have uploaded is unused unless it was moved (a no-op when nothing is there).
       if (!moved) await deps.discard([temp]);
@@ -157,7 +157,7 @@ async function mergeScore(projectId: string, base: TreeFile[], ours: TreeFile[],
   const changes = (diff: typeof toOurs) => (diff?.ok ? diff.value.changes : []);
   const conflicts = overlappingChanges(changes(toOurs), changes(toTheirs));
   if (conflicts.length) return { files: [], conflicts };
-  throw apiError("NEEDS_MANUAL_MERGE", "Both branches changed the score in different bars. Merging them automatically needs the MuseScore file (.mscz) in every version; merge by hand in MuseScore, or have the plugin include the .mscz with each commit.");
+  throw apiError("NEEDS_MANUAL_MERGE", "Both branches changed the score in different bars. Merging them automatically needs the MuseScore file (.mscz or .mscx) in every version; merge by hand in MuseScore, or have the plugin include the MuseScore file with each commit.");
 }
 
 /**
@@ -274,8 +274,9 @@ export async function mergePullRequest(userId: string, projectId: string, number
     const mergedScore = score.files[0];
     const blobIds = new Map<string, string>();
     if (mergedScore) {
+      const contentType = mergedScore.format === "MSCX" ? "application/xml" : "application/x-musescore";
       await tx.blob.createMany({
-        data: [{ projectId, sha256: mergedScore.sha256, sizeBytes: mergedScore.sizeBytes, format: "MSCZ", contentType: "application/x-musescore", storagePath: mergedScore.storagePath }],
+        data: [{ projectId, sha256: mergedScore.sha256, sizeBytes: mergedScore.sizeBytes, format: mergedScore.format, contentType, storagePath: mergedScore.storagePath }],
         skipDuplicates: true,
       });
       const blob = await tx.blob.findUniqueOrThrow({ where: { projectId_sha256: { projectId, sha256: mergedScore.sha256 } }, select: { id: true } });

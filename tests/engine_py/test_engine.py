@@ -38,20 +38,29 @@ def musicxml(notes: list[str]) -> str:
             f'<part id="P1">{measures}</part></score-partwise>')
 
 
-def mscz(path: Path, pitches: list[int]) -> Path:
-    """A minimal MuseScore 4 archive: one staff, one whole-note chord per measure."""
+def mscx_text(pitches: list[int], title: str = "Test") -> str:
+    """Minimal MuseScore 4 .mscx XML: one staff, one whole-note chord per measure."""
     measures = "".join(
         f"<Measure><voice><Chord><durationType>whole</durationType><Note><pitch>{p}</pitch><tpc>14</tpc></Note></Chord></voice></Measure>"
         for p in pitches
     )
-    mscx = ('<?xml version="1.0" encoding="UTF-8"?><museScore version="4.20"><Score>'
-            '<metaTag name="workTitle">Test</metaTag><Part id="1"><Staff id="1"/><trackName>Violin</trackName></Part>'
+    return ('<?xml version="1.0" encoding="UTF-8"?><museScore version="4.20"><Score>'
+            f'<metaTag name="workTitle">{title}</metaTag><Part id="1"><Staff id="1"/><trackName>Violin</trackName></Part>'
             f'<Staff id="1">{measures}</Staff></Score></museScore>')
+
+
+def mscx(path: Path, pitches: list[int], title: str = "Test") -> Path:
+    path.write_text(mscx_text(pitches, title), encoding="utf-8")
+    return path
+
+
+def mscz(path: Path, pitches: list[int], title: str = "Test") -> Path:
+    """A minimal MuseScore 4 archive: one staff, one whole-note chord per measure."""
     with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
         zf.writestr("META-INF/container.xml",
                     '<?xml version="1.0" encoding="UTF-8"?><container><rootfiles>'
                     '<rootfile full-path="score.mscx"/></rootfiles></container>')
-        zf.writestr("score.mscx", mscx)
+        zf.writestr("score.mscx", mscx_text(pitches, title))
     return path
 
 
@@ -109,6 +118,31 @@ def test_merge_files_clean_and_conflicting(tmp_path):
     assert not conflict["success"] and not (tmp_path / "conflict.mscz").exists()
     assert [c["measure_number"] for c in conflict["conflicts"]] == [1]
     assert conflict["conflicts"][0]["layer"] == "notation"
+
+
+def test_diff_and_merge_files_with_mscx(tmp_path):
+    before_xml = tmp_path / "a.musicxml"
+    after_xml = tmp_path / "b.musicxml"
+    before_xml.write_text(musicxml(["C4", "D4"]))
+    after_xml.write_text(musicxml(["C4", "E4"]))
+    diff = diff_files(before_xml, after_xml, mscx(tmp_path / "a.mscx", [60, 62], "Old"), mscx(tmp_path / "b.mscx", [60, 64], "New"))
+    assert diff["cost"] > 0 and diff["changes"]
+    assert diff["metadata"] is not None
+
+    base = mscx(tmp_path / "base.mscx", [60, 62, 64])
+    ours = mscx(tmp_path / "ours.mscx", [61, 62, 64])  # edits measure 1
+    theirs = mscx(tmp_path / "theirs.mscx", [60, 62, 65])  # edits measure 3
+    out = tmp_path / "merged.mscx"
+    clean = merge_files(base, ours, theirs, out)
+    assert clean["success"] and clean["conflicts"] == [] and out.exists()
+    merged_text = out.read_text(encoding="utf-8")
+    assert not zipfile.is_zipfile(out) and "<museScore" in merged_text
+    assert "<pitch>61</pitch>" in merged_text and "<pitch>65</pitch>" in merged_text
+
+    clash = mscx(tmp_path / "clash.mscx", [59, 62, 64])
+    conflict = merge_files(base, ours, clash, tmp_path / "conflict.mscx")
+    assert not conflict["success"] and not (tmp_path / "conflict.mscx").exists()
+    assert [c["measure_number"] for c in conflict["conflicts"]] == [1]
 
 
 # ─── HTTP handler ───────────────────────────────────────────────────────────
@@ -248,6 +282,20 @@ def test_merge_handler_uploads_a_clean_merge_and_reports_conflicts(storage, tmp_
     storage.statuses["/upload/taken"] = 409
     status, error = engine.post({**body, "upload_url": storage.url("/upload/taken")})
     assert status == 422 and error["error"]["code"] == "STORAGE_REJECTED"
+    engine.server.shutdown()
+
+
+def test_merge_handler_preserves_mscx_output(storage, tmp_path):
+    engine = Engine(load("merge").handler)
+    for name, pitches in {"base": [60, 62], "ours": [61, 62], "theirs": [60, 63]}.items():
+        storage.files[f"/{name}"] = mscx(tmp_path / f"{name}.mscx", pitches).read_bytes()
+    body = {"base_url": storage.url("/base"), "ours_url": storage.url("/ours"), "theirs_url": storage.url("/theirs"),
+            "upload_url": storage.url("/upload/merged.mscx")}
+    status, result = engine.post(body)
+    assert status == 200 and result["success"] and result["merged"]["size"] > 0
+    uploaded = storage.uploads["/upload/merged.mscx"]
+    assert not uploaded.startswith(b"PK") and b"<museScore" in uploaded
+    assert b"<pitch>61</pitch>" in uploaded and b"<pitch>63</pitch>" in uploaded
     engine.server.shutdown()
 
 

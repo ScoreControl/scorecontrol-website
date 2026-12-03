@@ -36,7 +36,15 @@ def _check_musicxml(path: Path, name: str) -> None:
         raise UnreadableScore(f"{name} isn't a MusicXML score.")
 
 
-def _check_mscz(path: Path, name: str) -> None:
+def _check_musescore(path: Path, name: str) -> None:
+    if path.suffix.lower() == ".mscx" and not zipfile.is_zipfile(path):
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError as error:
+            raise UnreadableScore(f"{name} isn't a readable MuseScore file ({error}).") from error
+        if root.tag != "museScore":
+            raise UnreadableScore(f"{name} isn't a MuseScore (.mscx) score.")
+        return
     try:
         with zipfile.ZipFile(path) as archive:
             inner = next((n for n in archive.namelist() if n.endswith(".mscx")), None)
@@ -95,14 +103,14 @@ def parse_changes(text: str) -> list[dict[str, Any]]:
 
 
 def diff_files(before: Path, after: Path, before_native: Path | None = None, after_native: Path | None = None) -> dict[str, Any]:
-    """Notation changes between two MusicXML files, plus audio and metadata changes when both .mscz exist."""
+    """Notation changes between two MusicXML files, plus audio and metadata changes when both .mscz/.mscx exist."""
     from musicdiff import diff_scores
 
     _check_musicxml(before, "The earlier version")
     _check_musicxml(after, "The later version")
     if before_native is not None and after_native is not None:
-        _check_mscz(before_native, "The earlier .mscz")
-        _check_mscz(after_native, "The later .mscz")
+        _check_musescore(before_native, "The earlier MuseScore file")
+        _check_musescore(after_native, "The later MuseScore file")
     try:
         notation = diff_scores(before, after, include_audio=False, include_meta=False)
     except _music21_errors() as error:
@@ -124,11 +132,11 @@ def diff_files(before: Path, after: Path, before_native: Path | None = None, aft
 
 
 def merge_files(base: Path, ours: Path, theirs: Path, output: Path) -> dict[str, Any]:
-    """3-way merge of three .mscz files into `output`. With conflicts nothing is written."""
+    """3-way merge of three .mscz/.mscx files into `output`. With conflicts nothing is written."""
     from musicdiff.merge import merge_scores
 
-    for path, name in ((base, "The common ancestor's .mscz"), (ours, "The target's .mscz"), (theirs, "The source's .mscz")):
-        _check_mscz(path, name)
+    for path, name in ((base, "The common ancestor's score"), (ours, "The target's score"), (theirs, "The source's score")):
+        _check_musescore(path, name)
     merged = merge_scores(base, ours, theirs, output, strategy="fail", write_on_conflict=False)
     return {
         "engine": ENGINE_VERSION,

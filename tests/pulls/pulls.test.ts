@@ -42,7 +42,7 @@ const text = (s: string) => new TextEncoder().encode(s);
 const xml = (bars: string[]) => text(
   `<score-partwise><work><work-title>Etude</work-title></work><part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>` +
   `<part id="P1">${bars.map((b, i) => `<measure number="${i + 1}">${b}</measure>`).join("")}</part></score-partwise>`);
-type FileSpec = { path: string; bytes: Uint8Array; role?: "primary" | "native" | "attachment"; format?: "MUSICXML" | "MSCZ" | "OTHER" };
+type FileSpec = { path: string; bytes: Uint8Array; role?: "primary" | "native" | "attachment"; format?: "MUSICXML" | "MSCZ" | "MSCX" | "OTHER" };
 const score = (bars: string[], mscz?: string): FileSpec[] => [
   { path: "etude.musicxml", bytes: xml(bars) },
   ...(mscz ? [{ path: "etude.mscz", bytes: text(`mscz:${mscz}`), role: "native" as const, format: "MSCZ" as const }] : []),
@@ -488,5 +488,26 @@ describe("pull requests", () => {
     const { rows: [pr] } = await pg.query<{ source_branch_id: string; target_branch_id: string }>("select source_branch_id, target_branch_id from pull_requests where project_id = $1", [id]);
     await expect(pg.query("insert into pull_requests (project_id, number, title, source_branch_id, target_branch_id, status) values ($1, 99, 'dup', $2, $3, 'OPEN')",
       [id, pr.source_branch_id, pr.target_branch_id])).rejects.toThrow(/pull_requests_open_pair_key/);
+  });
+
+  it("merge diverged commits with .mscx native files and preserve MSCX format on the merge commit", async () => {
+    const id = await project();
+    const withMscx = (notes: string[], nativeText: string): FileSpec[] => [
+      ...score(notes),
+      { path: "piece.mscx", bytes: text(nativeText), role: "native", format: "MSCX" },
+    ];
+    const c1 = await commit(id, "main", null, withMscx(["a"], "<museScore>base</museScore>"));
+    await commit(id, "main", c1.hash, withMscx(["A"], "<museScore>theirs</museScore>"), "feature");
+    await commit(id, "main", c1.hash, withMscx(["B"], "<museScore>ours</museScore>"));
+    await open(id, "feature");
+
+    const mergedSha = "e".repeat(64);
+    const engine = fakeEngine({ merge: () => ({ ok: true, value: { engine: "test", success: true, stats: {}, conflicts: [], merged: { sha256: mergedSha, size: 42 } } }) });
+    const move = vi.fn(async () => {});
+    const merged = await mergePullRequest(owner, id, 1, { db, engine: engine.deps, move, uploadLink: async (p) => p });
+    expect(merged.fastForward).toBe(false);
+    expect(move).toHaveBeenCalledTimes(1);
+    const { rows: [blob] } = await pg.query<{ format: string; content_type: string }>("select format, content_type from blobs where project_id = $1 and sha256 = $2", [id, mergedSha]);
+    expect(blob).toEqual({ format: "MSCX", content_type: "application/xml" });
   });
 });

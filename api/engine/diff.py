@@ -11,7 +11,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _engine.core import diff_files  # noqa: E402
-from _engine.transport import download, make_handler, require_url  # noqa: E402
+from _engine.transport import download, download_native, make_handler, require_url  # noqa: E402
 
 
 def run(body: dict[str, Any], tmp: Path) -> dict[str, Any]:
@@ -21,7 +21,7 @@ def run(body: dict[str, Any], tmp: Path) -> dict[str, Any]:
     after_native_url = require_url(body, "after_native_url", optional=True)
     natives = (None, None)
     if before_native_url and after_native_url:
-        natives = (download(before_native_url, tmp, "before.mscz"), download(after_native_url, tmp, "after.mscz"))
+        natives = (download_native(before_native_url, tmp, "before"), download_native(after_native_url, tmp, "after"))
     return diff_files(before, after, *natives)
 
 

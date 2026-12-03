@@ -12,7 +12,7 @@ export const engineDeps = (): EngineDeps => ({ engine: getEngine(), link: (path)
 export function scoreRefs(snapshot: Snapshot): { primary: string; native?: string } | null {
   const { primary } = snapshot;
   if (!primary.storagePath || (primary.format && primary.format !== "MUSICXML")) return null;
-  const native = snapshot.files.find((f) => f.role === "NATIVE" && f.format === "MSCZ" && f.storagePath);
+  const native = snapshot.files.find((f) => f.role === "NATIVE" && (f.format === "MSCZ" || f.format === "MSCX") && f.storagePath);
   return { primary: primary.storagePath, native: native?.storagePath };
 }
 

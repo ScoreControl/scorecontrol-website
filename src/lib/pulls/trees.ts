@@ -58,14 +58,15 @@ export async function treeOf(db: Db, commitId: string | null): Promise<TreeFile[
 }
 
 export const primaryOf = (tree: TreeFile[]) => tree.find((f) => f.role === "PRIMARY") ?? null;
+const isNativeFormat = (format: FileFormat) => format === "MSCZ" || format === "MSCX";
 /**
- * The version's .mscz: a NATIVE one from the plugin, or the PRIMARY one of an engine merge commit (which
- * has no MusicXML). Without the second case, a merge whose common ancestor is an engine merge commit
- * would find no base .mscz and fall back to a manual merge.
+ * The version's MuseScore file (.mscz or .mscx): a NATIVE one from the plugin, or the PRIMARY one of an
+ * engine merge commit (which has no MusicXML). Without the second case, a merge whose common ancestor is
+ * an engine merge commit would find no base MuseScore file and fall back to a manual merge.
  */
 export const nativeOf = (tree: TreeFile[]) =>
-  tree.find((f) => f.role === "NATIVE" && f.format === "MSCZ") ?? tree.find((f) => f.role === "PRIMARY" && f.format === "MSCZ") ?? null;
-const isScore = (f: TreeFile) => f.role === "PRIMARY" || (f.role === "NATIVE" && f.format === "MSCZ");
+  tree.find((f) => f.role === "NATIVE" && isNativeFormat(f.format)) ?? tree.find((f) => f.role === "PRIMARY" && isNativeFormat(f.format)) ?? null;
+const isScore = (f: TreeFile) => f.role === "PRIMARY" || (f.role === "NATIVE" && isNativeFormat(f.format));
 /** Equal signatures mean the same score files with the same content. */
 const scoreSignature = (tree: TreeFile[]) => JSON.stringify(tree.filter(isScore).map((f) => [f.path, f.sha256, f.role]));
 

@@ -13,20 +13,21 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _engine.core import merge_files  # noqa: E402
-from _engine.transport import download, make_handler, require_url, upload  # noqa: E402
+from _engine.transport import download_native, make_handler, require_url, upload  # noqa: E402
 
 
 def run(body: dict[str, Any], tmp: Path) -> dict[str, Any]:
-    base = download(require_url(body, "base_url"), tmp, "base.mscz")
-    ours = download(require_url(body, "ours_url"), tmp, "ours.mscz")
-    theirs = download(require_url(body, "theirs_url"), tmp, "theirs.mscz")
+    base = download_native(require_url(body, "base_url"), tmp, "base")
+    ours = download_native(require_url(body, "ours_url"), tmp, "ours")
+    theirs = download_native(require_url(body, "theirs_url"), tmp, "theirs")
     upload_url = require_url(body, "upload_url")
-    output = tmp / "merged.mscz"
+    is_mscx = ours.suffix.lower() == ".mscx"
+    output = tmp / ("merged.mscx" if is_mscx else "merged.mscz")
     result = merge_files(base, ours, theirs, output)
     result["merged"] = None
     if result["success"]:
         data = output.read_bytes()
-        upload(upload_url, output, "application/x-musescore")
+        upload(upload_url, output, "application/xml" if is_mscx else "application/x-musescore")
         result["merged"] = {"sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
     return result
 
