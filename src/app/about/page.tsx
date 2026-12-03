@@ -1,6 +1,12 @@
+import { Barlow_Condensed } from "next/font/google";
 import Link from "next/link";
 import SiteLayout from "../components/SiteLayout";
 import { getCurrentUser } from "@/lib/auth/user";
+
+const heroFont = Barlow_Condensed({
+  subsets: ["latin"],
+  weight: ["600", "700"],
+});
 
 type TeamMember = { name: string; role: string; lead?: boolean };
 type TeamGroup = { group: string; members: TeamMember[] };
@@ -178,10 +184,14 @@ export default async function AboutPage() {
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-14 lg:grid-cols-12 lg:py-20">
           <div className="lg:col-span-7">
             <div className="eyebrow">Version control for musical arrangement</div>
-            <h1 className="mt-2 text-5xl font-bold tracking-tight text-[var(--ink)] sm:text-6xl">
-              ScoreControl
+            <h1
+              className={`${heroFont.className} mt-2 text-6xl font-bold tracking-tight text-secondary sm:text-7xl`}
+            >
+              <span className="text-primary">SCORE</span>CONTROL
             </h1>
-            <p className="mt-4 max-w-xl font-display text-xl italic leading-relaxed text-[var(--ink-2)]">
+            <p
+              className={`${heroFont.className} mt-4 max-w-xl text-2xl font-semibold leading-snug text-[var(--ink-2)] sm:text-3xl`}
+            >
               See exactly which measures changed, merge what can be merged, and
               decide the one note it can&apos;t.
             </p>
@@ -222,7 +232,9 @@ export default async function AboutPage() {
         <div className="grid gap-5 md:grid-cols-3">
           <div className="rounded-xl border border-[var(--line)] bg-white p-6">
             <div className="eyebrow">Semantic Diffs</div>
-            <h2 className="mt-2 text-xl font-semibold text-[var(--ink)]">
+            <h2
+              className={`${heroFont.className} mt-2 text-2xl font-bold tracking-wide text-secondary`}
+            >
               Measure-by-measure clarity
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
@@ -232,7 +244,9 @@ export default async function AboutPage() {
           </div>
           <div className="rounded-xl border border-[var(--line)] bg-white p-6">
             <div className="eyebrow">3-Way Merging</div>
-            <h2 className="mt-2 text-xl font-semibold text-[var(--ink)]">
+            <h2
+              className={`${heroFont.className} mt-2 text-2xl font-bold tracking-wide text-secondary`}
+            >
               Branch &amp; merge with confidence
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
@@ -243,7 +257,9 @@ export default async function AboutPage() {
           </div>
           <div className="rounded-xl border border-[var(--line)] bg-white p-6">
             <div className="eyebrow">MuseScore 4 + Web</div>
-            <h2 className="mt-2 text-xl font-semibold text-[var(--ink)]">
+            <h2
+              className={`${heroFont.className} mt-2 text-2xl font-bold tracking-wide text-secondary`}
+            >
               Commit from your notation editor
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
@@ -259,7 +275,9 @@ export default async function AboutPage() {
         <div className="mx-auto max-w-6xl px-6 py-14">
           <div className="max-w-2xl">
             <div className="eyebrow">The Team · UCLA</div>
-            <h2 className="mt-2 text-3xl font-bold tracking-tight text-[var(--ink)]">
+            <h2
+              className={`${heroFont.className} mt-2 text-4xl font-bold tracking-wide text-secondary`}
+            >
               Built for musicians&apos; daily workflows
             </h2>
             <p className="mt-3 text-base leading-relaxed text-[var(--ink-2)]">

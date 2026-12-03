@@ -40,6 +40,7 @@ model User {
   pullRequests       PullRequest[]    @relation("PullRequestAuthor")
   mergedPullRequests PullRequest[]    @relation("PullRequestMergedBy")
   idempotencyKeys    IdempotencyKey[]
+  llmKey             UserLlmKey?
 
   @@map("users")
 }
@@ -423,4 +424,20 @@ model PullRequest {
   @@index([sourceBranchId])
   @@index([targetBranchId])
   @@map("pull_requests")
+}
+
+// ─── User BYOK LLM keys ─────────────────────────────────────────────────────
+
+/// Per-user encrypted Anthropic API key (AES-256-GCM). Used across both web and plugin requests
+/// in place of the deployment's ANTHROPIC_API_KEY when configured. Never returned in plaintext.
+model UserLlmKey {
+  userId       String   @id @map("user_id") @db.Uuid
+  encryptedKey String   @map("encrypted_key")
+  keyLast4     String   @map("key_last4")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("user_llm_keys")
 }

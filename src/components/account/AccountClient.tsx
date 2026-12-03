@@ -1,9 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiClientError } from "@/lib/ui/api";
 import type { NavUser } from "@/app/components/NavbarUserMenu";
+
+type LlmKeyStatus = {
+  configured: boolean;
+  last4: string | null;
+  updatedAt: string | null;
+};
 
 export default function AccountClient({ user }: { user: NavUser }) {
   const router = useRouter();
@@ -22,6 +28,77 @@ export default function AccountClient({ user }: { user: NavUser }) {
   const [deleteConfirm, setDeleteConfirm] = useState("");
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+
+  const [llmKeyStatus, setLlmKeyStatus] = useState<LlmKeyStatus | null>(null);
+  const [llmKeyInput, setLlmKeyInput] = useState("");
+  const [llmKeySaving, setLlmKeySaving] = useState(false);
+  const [llmKeyError, setLlmKeyError] = useState("");
+  const [llmKeyMessage, setLlmKeyMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<LlmKeyStatus>("/api/auth/llm-key")
+      .then((status) => {
+        if (active) setLlmKeyStatus(status);
+      })
+      .catch(() => {
+        // leave null if unable to load
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  async function handleSaveLlmKey(event: FormEvent) {
+    event.preventDefault();
+    if (llmKeySaving) return;
+    setLlmKeySaving(true);
+    setLlmKeyError("");
+    setLlmKeyMessage("");
+    try {
+      const status = await apiFetch<LlmKeyStatus>("/api/auth/llm-key", {
+        method: "PUT",
+        body: JSON.stringify({ apiKey: llmKeyInput.trim() }),
+      });
+      setLlmKeyStatus(status);
+      setLlmKeyInput("");
+      setLlmKeyMessage(
+        "Personal Anthropic API key saved. It will be used on both the website and the MuseScore plugin.",
+      );
+    } catch (err) {
+      setLlmKeyError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not save Anthropic API key.",
+      );
+    } finally {
+      setLlmKeySaving(false);
+    }
+  }
+
+  async function handleRemoveLlmKey() {
+    if (llmKeySaving) return;
+    setLlmKeySaving(true);
+    setLlmKeyError("");
+    setLlmKeyMessage("");
+    try {
+      const status = await apiFetch<LlmKeyStatus>("/api/auth/llm-key", {
+        method: "DELETE",
+      });
+      setLlmKeyStatus(status);
+      setLlmKeyMessage(
+        "Personal key removed. AI features will use the server's shared key (if configured).",
+      );
+    } catch (err) {
+      setLlmKeyError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Could not remove Anthropic API key.",
+      );
+    } finally {
+      setLlmKeySaving(false);
+    }
+  }
 
   async function handleClaimUsername(event: FormEvent) {
     event.preventDefault();
@@ -151,6 +228,77 @@ export default function AccountClient({ user }: { user: NavUser }) {
             </button>
           </form>
         )}
+      </section>
+
+      <section className="rounded-xl border border-[var(--line)] bg-white p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-lg font-semibold">Anthropic API Key (BYOK)</h2>
+            <p className="mt-1 text-xs text-[var(--ink-2)]">
+              Optional. Provide your own Anthropic key for AI commit
+              suggestions, commit summaries, and conflict notes. Stored
+              encrypted in Supabase and shared automatically with the MuseScore
+              plugin. When unset, ScoreControl falls back to the server key.
+            </p>
+          </div>
+          {llmKeyStatus?.configured && (
+            <span className="rounded-full bg-[var(--add-bg)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--add)]">
+              Active · ••••{llmKeyStatus.last4}
+            </span>
+          )}
+        </div>
+
+        <form onSubmit={handleSaveLlmKey} className="mt-4 space-y-3">
+          <div>
+            <label
+              htmlFor="anthropic-key"
+              className="mb-1 block text-xs font-semibold text-[var(--ink)]"
+            >
+              {llmKeyStatus?.configured
+                ? "Replace Anthropic API key"
+                : "Anthropic API key"}
+            </label>
+            <input
+              id="anthropic-key"
+              type="password"
+              required
+              autoComplete="off"
+              placeholder="sk-ant-api03-..."
+              value={llmKeyInput}
+              onChange={(e) => setLlmKeyInput(e.target.value)}
+              className="h-10 w-full rounded-md border border-[var(--line)] px-3 font-mono text-xs outline-none focus:border-primary"
+            />
+          </div>
+          {llmKeyError && (
+            <p className="text-sm text-[var(--del)]">{llmKeyError}</p>
+          )}
+          {llmKeyMessage && (
+            <p className="text-sm text-[var(--add)]">{llmKeyMessage}</p>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="submit"
+              disabled={llmKeySaving || !llmKeyInput.trim()}
+              className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90 disabled:opacity-60"
+            >
+              {llmKeySaving
+                ? "Saving..."
+                : llmKeyStatus?.configured
+                  ? "Update Key"
+                  : "Save Key"}
+            </button>
+            {llmKeyStatus?.configured && (
+              <button
+                type="button"
+                onClick={handleRemoveLlmKey}
+                disabled={llmKeySaving}
+                className="rounded-md border border-[var(--line)] px-4 py-2 text-sm font-medium text-[var(--ink-2)] hover:border-[var(--del)] hover:text-[var(--del)] disabled:opacity-60"
+              >
+                Remove Key
+              </button>
+            )}
+          </div>
+        </form>
       </section>
 
       <section className="rounded-xl border border-[var(--line)] bg-white p-6">

@@ -4,6 +4,7 @@ import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type * as z from "zod";
 import { getAnthropic, LLM_MODEL, PRICE_NANO } from "./client";
 import { getBudget, type Budget } from "./budget";
+import { getUserAnthropicKey } from "./user-key";
 
 /**
  * One structured-output call to Claude Haiku 5.5, inside the spend caps. Every expected failure comes
@@ -34,7 +35,7 @@ export type LlmRequest<S extends z.ZodType> = {
   timeoutMs: number;
   deadlineMs: number;
 };
-export type LlmDeps = { client: Pick<Anthropic, "messages"> | null; budget: Budget | null };
+export type LlmDeps = { client: Pick<Anthropic, "messages"> | null; budget: Budget | null; byok?: boolean };
 export type Generate = <S extends z.ZodType>(request: LlmRequest<S>) => Promise<LlmResult<z.infer<S>>>;
 
 const MAX_RETRIES = 2;
@@ -57,18 +58,20 @@ export function costNano(usage: Anthropic.Usage) {
 }
 
 export async function generateWith<S extends z.ZodType>(deps: LlmDeps, request: LlmRequest<S>): Promise<LlmResult<z.infer<S>>> {
-  const { client, budget } = deps;
-  if (!client || !budget) return { ok: false, reason: "disabled" };
+  const { client, budget, byok = false } = deps;
+  if (!client || (!byok && !budget)) return { ok: false, reason: "disabled" };
   const estimate = estimateNano(request.system, request.prompt, request.maxTokens);
-  let reservation;
-  try {
-    if (await budget.paused()) return { ok: false, reason: "paused" };
-    reservation = await budget.reserve(request.userId, estimate);
-  } catch {
-    // The spend store is unreachable: no call without a working cap, but a later retry may succeed.
-    return { ok: false, reason: "unavailable" };
+  let reservation: Awaited<ReturnType<Budget["reserve"]>> = null;
+  if (!byok && budget) {
+    try {
+      if (await budget.paused()) return { ok: false, reason: "paused" };
+      reservation = await budget.reserve(request.userId, estimate);
+    } catch {
+      // The spend store is unreachable: no call without a working cap, but a later retry may succeed.
+      return { ok: false, reason: "unavailable" };
+    }
+    if (!reservation) return { ok: false, reason: "over_budget" };
   }
-  if (!reservation) return { ok: false, reason: "over_budget" };
 
   let response;
   try {
@@ -84,23 +87,37 @@ export async function generateWith<S extends z.ZodType>(deps: LlmDeps, request: 
   } catch (error) {
     if (error instanceof Anthropic.APIError && error.status !== undefined) {
       // An HTTP error response means no tokens were generated.
-      await reservation.settle(0);
-      if (keyProblem(error)) await budget.pause();
-      else if (!retryable(error.status)) return { ok: false, reason: "invalid" };
+      await reservation?.settle(0);
+      if (keyProblem(error)) {
+        // Never pause the shared deployment circuit breaker for a user's personal BYOK key.
+        if (!byok && budget) await budget.pause();
+        else return { ok: false, reason: "invalid" };
+      } else if (!retryable(error.status)) {
+        return { ok: false, reason: "invalid" };
+      }
       return { ok: false, reason: "unavailable" };
     }
     // Timeouts and aborts may still be billed, and a parse failure was; keep the estimate counted.
-    await reservation.settle(estimate);
+    await reservation?.settle(estimate);
     if (error instanceof Anthropic.APIError) return { ok: false, reason: "unavailable" };
     if (error instanceof Anthropic.AnthropicError) return { ok: false, reason: "invalid" };
     throw error;
   }
 
-  await reservation.settle(costNano(response.usage));
+  await reservation?.settle(costNano(response.usage));
   if (response.stop_reason === "refusal") return { ok: false, reason: "refused" };
   if (response.stop_reason !== "end_turn" || response.parsed_output == null) return { ok: false, reason: "invalid" };
   return { ok: true, output: response.parsed_output as z.infer<S> };
 }
 
-/** generateWith on the app's client and budget. */
-export const generate: Generate = (request) => generateWith({ client: getAnthropic(), budget: getBudget() }, request);
+/**
+ * Uses the calling user's saved BYOK Anthropic key when configured (bypassing shared spend caps),
+ * falling back to the deployment's ANTHROPIC_API_KEY + budget caps when unset.
+ */
+export const generate: Generate = async (request) => {
+  const userKey = await getUserAnthropicKey(request.userId);
+  if (userKey) {
+    return generateWith({ client: new Anthropic({ apiKey: userKey }), budget: null, byok: true }, request);
+  }
+  return generateWith({ client: getAnthropic(), budget: getBudget() }, request);
+};
