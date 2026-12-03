@@ -101,3 +101,29 @@ h3 {
   background-image: radial-gradient(var(--line) 1px, transparent 1px);
   background-size: 24px 24px;
 }
+
+@keyframes hero-enter-rise {
+  from {
+    opacity: 0;
+    transform: translateY(clamp(2.5rem, 6vw, 6rem));
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .hero-enter {
+    animation: hero-enter-rise 550ms ease-in-out both;
+  }
+
+  .hero-enter-headphones {
+    animation-delay: 300ms;
+  }
+
+  .hero-enter-tagline {
+    animation-delay: 600ms;
+  }
+}
