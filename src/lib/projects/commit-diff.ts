@@ -17,7 +17,7 @@ export type CommitDiffResponse = {
   score: PullChangesResponse["score"];
 };
 
-const ENGINE_TIMEOUT_MS = 8_000;
+const ENGINE_TIMEOUT_MS = 45_000;
 export type CommitDiffDeps = { db?: PrismaClient; engine?: EngineDeps; download?: typeof downloadBlob };
 
 /**

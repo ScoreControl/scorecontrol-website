@@ -55,10 +55,17 @@ function applyMeasureOverlays(
   if (!graphic?.MeasureList?.length) return;
 
   const pages = graphic.MusicPages ?? [];
-  const unit = 10 * osmd.Zoom;
+  // Inside VexFlow's SVG, viewBox already handles osmd.Zoom, so SVG coordinates are unzoomed (10 units/space).
+  const unit = 10;
   const tone = TONE_STYLES[highlightTone];
 
-  // Aggregate bounding box per (pageIdx, measureNumber) across all visible staves.
+  type VfStaveLike = {
+    getX?: () => number;
+    getWidth?: () => number;
+    getYForLine?: (line: number) => number;
+  };
+
+  // Aggregate bounding box per (pageIdx, measureNumber) across all visible staves using exact VexFlow staves.
   type Box = {
     pageIdx: number;
     measureNumber: number;
@@ -73,15 +80,35 @@ function applyMeasureOverlays(
   for (const measureRow of graphic.MeasureList) {
     if (!measureRow?.length) continue;
     for (const gm of measureRow) {
-      if (!gm || !gm.PositionAndShape || !gm.ParentMusicSystem) continue;
+      if (!gm || !gm.ParentMusicSystem) continue;
       const mNum = gm.MeasureNumber;
       const page = gm.ParentMusicSystem.Parent;
       const pageIdx = page ? Math.max(0, pages.indexOf(page)) : 0;
-      const pos = gm.PositionAndShape;
-      const x1 = (pos.AbsolutePosition.x + pos.BorderLeft) * unit;
-      const x2 = (pos.AbsolutePosition.x + pos.BorderRight) * unit;
-      const y1 = (pos.AbsolutePosition.y + pos.BorderTop) * unit;
-      const y2 = (pos.AbsolutePosition.y + pos.BorderBottom) * unit;
+
+      const stave = (gm as unknown as { stave?: VfStaveLike }).stave;
+      let x1: number;
+      let x2: number;
+      let y1: number;
+      let y2: number;
+      if (
+        stave &&
+        typeof stave.getX === "function" &&
+        typeof stave.getWidth === "function" &&
+        typeof stave.getYForLine === "function"
+      ) {
+        x1 = stave.getX();
+        x2 = x1 + stave.getWidth();
+        y1 = stave.getYForLine(0);
+        y2 = stave.getYForLine(4);
+      } else if (gm.PositionAndShape) {
+        const pos = gm.PositionAndShape;
+        x1 = (pos.AbsolutePosition.x + pos.BorderLeft) * unit;
+        x2 = (pos.AbsolutePosition.x + pos.BorderRight) * unit;
+        y1 = (pos.AbsolutePosition.y + pos.BorderTop) * unit;
+        y2 = (pos.AbsolutePosition.y + pos.BorderBottom) * unit;
+      } else {
+        continue;
+      }
       if (!Number.isFinite(x1) || !Number.isFinite(y1) || x2 <= x1 || y2 <= y1) {
         continue;
       }
@@ -208,6 +235,11 @@ export default function ScoreSheetViewer({
   const viewerWrapRef = useRef<HTMLDivElement | null>(null);
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
   const playerRef = useRef<ScorePlayer | null>(null);
+  const autoPlayNextPageRef = useRef(false);
+  const pageTurnRef = useRef({
+    canAdvance: false,
+    advance: () => {},
+  });
   const [zoom, setZoom] = useState(compact ? 58 : 70);
   const [containerWidth, setContainerWidth] = useState(900);
   // "auto" dynamically fits bars to viewer width & part count; 0 = All measures
@@ -237,17 +269,30 @@ export default function ScoreSheetViewer({
     return () => ro.disconnect();
   }, []);
 
-  const autoPageSize = useMemo(() => {
-    const usable = Math.max(240, containerWidth - 110);
-    const barPx = Math.max(70, 210 * (zoom / 100));
-    const barsPerRow = Math.max(2, Math.min(12, Math.floor(usable / barPx)));
+  const targetRowsPerPage = useMemo(() => {
     const parts = meta?.parts ?? 2;
-    const rowsPerPage = parts >= 8 ? 1 : parts >= 4 ? 2 : 3;
-    return Math.max(2, barsPerRow * rowsPerPage);
-  }, [containerWidth, zoom, meta?.parts]);
+    return parts >= 8 ? 1 : parts >= 4 ? 2 : 3;
+  }, [meta?.parts]);
+
+  const estimatedAutoPageSize = useMemo(() => {
+    const scale = zoom / 100;
+    const partNameAndClefMargin = Math.round(180 * scale);
+    const usable = Math.max(200, containerWidth - partNameAndClefMargin);
+    const barPx = Math.max(95, 310 * scale);
+    const barsPerRow = Math.max(2, Math.min(10, Math.floor(usable / barPx)));
+    return Math.max(2, barsPerRow * targetRowsPerPage);
+  }, [containerWidth, zoom, targetRowsPerPage]);
+
+  // Self-correcting cap measured from OSMD's actual laid-out MusicSystems so Auto never overflows.
+  const fitKey = `${projectId}:${sha256}:${containerWidth}:${zoom}:${targetRowsPerPage}`;
+  const [measuredFit, setMeasuredFit] = useState<{ key: string; bars: number } | null>(null);
+  const autoPageSize =
+    measuredFit && measuredFit.key === fitKey
+      ? Math.min(estimatedAutoPageSize, measuredFit.bars)
+      : estimatedAutoPageSize;
 
   const pageSize = pageSizeMode === "auto" ? autoPageSize : pageSizeMode;
-  const pageKey = `${projectId}:${sha256}:${pageSizeMode}:${pageSize}`;
+  const pageKey = `${projectId}:${sha256}:${pageSizeMode}`;
   const [pageState, setPageState] = useState({ key: pageKey, num: 1 });
   const page = pageState.key === pageKey ? pageState.num : 1;
   const setPage = (next: number) => setPageState({ key: pageKey, num: next });
@@ -271,14 +316,30 @@ export default function ScoreSheetViewer({
       : undefined;
 
   useEffect(() => {
-    const player = new ScorePlayer(({ state, currentMeasure, progress }) => {
-      setPlayState(state);
-      setPlayingMeasure(currentMeasure);
-      setPlayProgress(progress);
-      updatePlayheadOverlay(containerRef.current, currentMeasure);
-    });
+    pageTurnRef.current = {
+      canAdvance: !isExternallyBounded && pageSize > 0 && safePage < totalPages,
+      advance: () => setPageState({ key: pageKey, num: safePage + 1 }),
+    };
+  }, [isExternallyBounded, pageSize, safePage, totalPages, pageKey]);
+
+  useEffect(() => {
+    const player = new ScorePlayer(
+      ({ state, currentMeasure, progress }) => {
+        setPlayState(state);
+        setPlayingMeasure(currentMeasure);
+        setPlayProgress(progress);
+        updatePlayheadOverlay(containerRef.current, currentMeasure);
+      },
+      () => {
+        if (pageTurnRef.current.canAdvance) {
+          autoPlayNextPageRef.current = true;
+          pageTurnRef.current.advance();
+        }
+      },
+    );
     playerRef.current = player;
     return () => {
+      autoPlayNextPageRef.current = false;
       player.dispose();
       playerRef.current = null;
     };
@@ -344,6 +405,23 @@ export default function ScoreSheetViewer({
         instance.render();
         if (cancelled) return;
 
+        // If Auto mode still wrapped into more systems than targetRowsPerPage, snap to the exact
+        // count of measures that fit in targetRowsPerPage so nothing spills onto an extra row/page.
+        if (pageSizeMode === "auto" && !isExternallyBounded) {
+          const allSystems = (instance.GraphicSheet?.MusicPages ?? []).flatMap(
+            (p) => p.MusicSystems ?? [],
+          );
+          if (allSystems.length > targetRowsPerPage) {
+            const fitBars = allSystems
+              .slice(0, targetRowsPerPage)
+              .reduce((sum, sys) => sum + (sys.GraphicalMeasures?.length ?? 0), 0);
+            if (fitBars > 0 && fitBars < pageSize) {
+              setMeasuredFit({ key: fitKey, bars: fitBars });
+              return;
+            }
+          }
+        }
+
         const sheet = instance.Sheet;
         setMeta({
           title: sheet?.TitleString || path.split("/").pop() || "Score",
@@ -366,6 +444,10 @@ export default function ScoreSheetViewer({
         playerRef.current?.load(extracted);
         setHasAudio(extracted.events.length > 0);
         setRendering(false);
+        if (autoPlayNextPageRef.current && extracted.events.length > 0) {
+          autoPlayNextPageRef.current = false;
+          playerRef.current?.play();
+        }
       } catch (err) {
         if (cancelled) return;
         if (err instanceof Error && err.name === "AbortError") return;
@@ -401,6 +483,11 @@ export default function ScoreSheetViewer({
     highlightTone,
     selectedMeasure,
     onSelectMeasure,
+    pageSizeMode,
+    isExternallyBounded,
+    targetRowsPerPage,
+    pageSize,
+    fitKey,
   ]);
 
   const rangeLabel =

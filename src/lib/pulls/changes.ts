@@ -16,7 +16,7 @@ import { branchHead, mergeBase, primaryOf, toSnapshot, treeOf } from "./trees";
  * the engine. The engine is optional here: without it the score part says "unavailable".
  */
 
-const ENGINE_TIMEOUT_MS = 8_000;
+const ENGINE_TIMEOUT_MS = 45_000;
 export type ChangesDeps = { db?: PrismaClient; engine?: EngineDeps; download?: typeof downloadBlob };
 
 export async function pullChanges(userId: string, projectId: string, number: number, deps: ChangesDeps = {}): Promise<PullChangesResponse> {

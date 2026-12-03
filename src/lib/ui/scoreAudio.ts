@@ -135,6 +135,7 @@ export class ScorePlayer {
     currentMeasure: number | null;
     progress: number;
   }) => void;
+  private onEnded?: () => void;
 
   constructor(
     onUpdate: (info: {
@@ -142,8 +143,10 @@ export class ScorePlayer {
       currentMeasure: number | null;
       progress: number;
     }) => void,
+    onEnded?: () => void,
   ) {
     this.onUpdate = onUpdate;
+    this.onEnded = onEnded;
   }
 
   load(data: {
@@ -291,6 +294,7 @@ export class ScorePlayer {
 
     if (nowOffset >= this.totalSec + 0.1) {
       this.stop();
+      this.onEnded?.();
       return;
     }
 

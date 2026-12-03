@@ -12,3 +12,6 @@ export const GET = (
     await enforceSubjectLimit("suggest", caller.id);
     return apiJson(await commitDiff(caller.id, id, hash));
   });
+
+/** Seconds. Large multi-part scores (1+ MB MusicXML) plus Python cold start can take 15–30 s. */
+export const maxDuration = 60;
