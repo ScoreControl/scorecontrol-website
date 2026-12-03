@@ -229,7 +229,7 @@ export default async function AboutPage() {
       </div>
 
       <section className="mx-auto max-w-6xl px-6 py-12">
-        <div className="grid gap-5 md:grid-cols-3">
+        <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
           <div className="rounded-xl border border-[var(--line)] bg-white p-6">
             <div className="eyebrow">Semantic Diffs</div>
             <h2
@@ -264,8 +264,22 @@ export default async function AboutPage() {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
               Push snapshots directly from the ScoreControl MuseScore plugin,
-              preview rendered sheet music in the browser, and collaborate with
-              role-based access.
+              preview and play back rendered sheet music in the browser, and
+              stay synced across revisions.
+            </p>
+          </div>
+          <div className="rounded-xl border border-[var(--line)] bg-white p-6">
+            <div className="eyebrow">Collaboration</div>
+            <h2
+              className={`${heroFont.className} mt-2 text-2xl font-bold tracking-wide text-secondary`}
+            >
+              Arrange together in real time
+            </h2>
+            <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
+              Invite bandmates, arrangers, and conductors to the same project
+              with role-based access (owner, admin, editor, viewer) so everyone
+              can branch, review, and merge without overwriting each other&apos;s
+              work.
             </p>
           </div>
         </div>
