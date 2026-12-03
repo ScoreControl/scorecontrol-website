@@ -205,14 +205,13 @@ export default function ScoreSheetViewer({
   onSelectMeasure?: (info: { part: string; measure: number }) => void;
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const viewerWrapRef = useRef<HTMLDivElement | null>(null);
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
   const playerRef = useRef<ScorePlayer | null>(null);
   const [zoom, setZoom] = useState(compact ? 58 : 70);
-  const [pageSize, setPageSize] = useState<number>(16); // 0 = All measures
-  const pageKey = `${projectId}:${sha256}:${pageSize}`;
-  const [pageState, setPageState] = useState({ key: pageKey, num: 1 });
-  const page = pageState.key === pageKey ? pageState.num : 1;
-  const setPage = (next: number) => setPageState({ key: pageKey, num: next });
+  const [containerWidth, setContainerWidth] = useState(900);
+  // "auto" dynamically fits bars to viewer width & part count; 0 = All measures
+  const [pageSizeMode, setPageSizeMode] = useState<"auto" | 8 | 16 | 32 | 0>("auto");
   const [rendering, setRendering] = useState(true);
   const [error, setError] = useState("");
   const [meta, setMeta] = useState<{
@@ -224,6 +223,34 @@ export default function ScoreSheetViewer({
   const [playState, setPlayState] = useState<PlaybackState>("idle");
   const [playingMeasure, setPlayingMeasure] = useState<number | null>(null);
   const [playProgress, setPlayProgress] = useState(0);
+
+  useEffect(() => {
+    const el = viewerWrapRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      const w = Math.floor(el.clientWidth);
+      if (w > 0) setContainerWidth((prev) => (Math.abs(prev - w) >= 24 ? w : prev));
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const autoPageSize = useMemo(() => {
+    const usable = Math.max(240, containerWidth - 110);
+    const barPx = Math.max(70, 210 * (zoom / 100));
+    const barsPerRow = Math.max(2, Math.min(12, Math.floor(usable / barPx)));
+    const parts = meta?.parts ?? 2;
+    const rowsPerPage = parts >= 8 ? 1 : parts >= 4 ? 2 : 3;
+    return Math.max(2, barsPerRow * rowsPerPage);
+  }, [containerWidth, zoom, meta?.parts]);
+
+  const pageSize = pageSizeMode === "auto" ? autoPageSize : pageSizeMode;
+  const pageKey = `${projectId}:${sha256}:${pageSizeMode}:${pageSize}`;
+  const [pageState, setPageState] = useState({ key: pageKey, num: 1 });
+  const page = pageState.key === pageKey ? pageState.num : 1;
+  const setPage = (next: number) => setPageState({ key: pageKey, num: next });
 
   const isExternallyBounded = fromMeasure !== undefined || toMeasure !== undefined;
   const totalMeasures = meta?.measures ?? 0;
@@ -296,6 +323,9 @@ export default function ScoreSheetViewer({
         instance = new OSMD(containerRef.current, {
           backend: "svg",
           autoResize: true,
+          pageFormat: "Endless",
+          newSystemFromXML: false,
+          newPageFromXML: false,
           drawTitle: !compact,
           drawSubtitle: !compact,
           drawComposer: !compact,
@@ -380,7 +410,8 @@ export default function ScoreSheetViewer({
         ? `${meta.measures} measure${meta.measures === 1 ? "" : "s"}`
         : null;
 
-  const showPagination = !isExternallyBounded && totalMeasures > 8;
+  const showPagination =
+    !isExternallyBounded && totalMeasures > Math.min(8, autoPageSize);
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
@@ -497,18 +528,22 @@ export default function ScoreSheetViewer({
           </div>
           <div className="flex items-center gap-1">
             <span className="text-[var(--ink-3)]">Bars/page:</span>
-            {[8, 16, 32, 0].map((size) => (
+            {(["auto", 8, 16, 32, 0] as const).map((mode) => (
               <button
-                key={size}
+                key={String(mode)}
                 type="button"
-                onClick={() => setPageSize(size)}
+                onClick={() => setPageSizeMode(mode)}
                 className={`rounded px-1.5 py-0.5 ${
-                  pageSize === size
+                  pageSizeMode === mode
                     ? "bg-secondary font-semibold text-white"
                     : "border border-[var(--line)] bg-white hover:border-secondary"
                 }`}
               >
-                {size === 0 ? "All" : size}
+                {mode === "auto"
+                  ? `Auto (${autoPageSize})`
+                  : mode === 0
+                    ? "All"
+                    : mode}
               </button>
             ))}
           </div>
@@ -529,7 +564,7 @@ export default function ScoreSheetViewer({
           <p className="mt-1 text-xs">{error}</p>
         </div>
       ) : (
-        <div className="relative overflow-x-auto bg-white p-3">
+        <div ref={viewerWrapRef} className="relative overflow-x-auto bg-white p-3">
           {rendering && (
             <div className="flex items-center gap-2 py-6 pl-2 font-mono text-xs text-[var(--ink-3)]">
               <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-secondary border-t-transparent" />
@@ -538,7 +573,7 @@ export default function ScoreSheetViewer({
           )}
           <div
             ref={containerRef}
-            className={rendering ? "opacity-0" : "opacity-100 transition-opacity"}
+            className={`[&_svg]:max-w-full ${rendering ? "opacity-0" : "opacity-100 transition-opacity"}`}
           />
         </div>
       )}
