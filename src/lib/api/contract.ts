@@ -305,6 +305,14 @@ export const updatePullRequestSchema = z.strictObject({
 /** GET /api/projects/:id/pulls?status= */
 export const pullListQuerySchema = z.object({ status: z.enum(["open", "merged", "closed", "all"]).default("open") });
 
+export const mergeResolutionSchema = z.enum(["ours", "theirs", "base"]);
+/** Optional body for POST /api/projects/:id/pulls/:number/merge: per-conflict choices keyed by conflict.key. */
+export const mergePullRequestSchema = z.strictObject({
+  resolutions: z.record(z.string().min(1).max(200), mergeResolutionSchema).optional(),
+});
+export type MergeResolution = z.infer<typeof mergeResolutionSchema>;
+export type MergePullRequestInput = z.infer<typeof mergePullRequestSchema>;
+
 /** One merge conflict, with Claude's plain-language note once the background job has written it. */
 export const pullConflictSchema = z.object({
   /** Stable id within one conflict set, e.g. "notation:4:33" or "file:parts/viola.musicxml". */
@@ -371,6 +379,10 @@ export const pullChangesResponseSchema = z.object({
     basis: z.enum(["structural_diff", "unavailable", "unchanged"]),
     changes: z.array(scoreChangeSchema),
     truncated: z.boolean(),
+    /** Optional MuseScore audio/soundfont/mixer diff when native .mscz/.mscx files exist on both sides. */
+    audio: z.record(z.string(), z.unknown()).nullable().optional(),
+    /** Optional MuseScore metadata/part/style/automation diff when native .mscz/.mscx files exist on both sides. */
+    metadata: z.record(z.string(), z.unknown()).nullable().optional(),
   }),
 });
 

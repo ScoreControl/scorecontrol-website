@@ -1,6 +1,6 @@
 import "server-only";
 import type { FileFormat, FileRole, Prisma, PrismaClient } from "@/generated/prisma/client";
-import type { PullConflict } from "@/lib/api/contract";
+import type { MergeResolution, PullConflict } from "@/lib/api/contract";
 import type { Snapshot } from "@/lib/suggestions/llm";
 
 /**
@@ -91,7 +91,7 @@ const describe = (file: TreeFile | undefined, base: TreeFile | undefined) =>
   !file ? (base ? "deleted" : null) : !base ? "added" : file.sha256 === base.sha256 ? "unchanged" : "changed";
 
 /** The 3-way plan for merging `theirs` (source head) into `ours` (target head) from `base`. */
-export function planMerge(base: TreeFile[], ours: TreeFile[], theirs: TreeFile[]): MergePlan {
+export function planMerge(base: TreeFile[], ours: TreeFile[], theirs: TreeFile[], resolutions?: Record<string, MergeResolution>): MergePlan {
   const byPath = (tree: TreeFile[]) => new Map(tree.filter((f) => !isScore(f)).map((f) => [f.path, f]));
   const [b, o, t] = [byPath(base), byPath(ours), byPath(theirs)];
   // A path that is a score file in one version and an ordinary file in another would land in the merged
@@ -116,6 +116,12 @@ export function planMerge(base: TreeFile[], ours: TreeFile[], theirs: TreeFile[]
     // A missing file (null) is a deletion, so "taking" a side can also mean dropping the path.
     if (so === st || sb === st) { if (fo) files.push(fo); continue; } // same on both, or only ours changed
     if (sb === so) { if (ft) files.push(ft); continue; } // only theirs changed
+    const choice = resolutions?.[`file:${path}`];
+    if (choice) {
+      const picked = choice === "ours" ? fo : choice === "theirs" ? ft : fb;
+      if (picked) files.push(picked);
+      continue;
+    }
     conflicts.push({
       key: `file:${path}`, layer: "file", location: path, staff: null, measure: null,
       description: `Both branches changed ${path} differently.`,

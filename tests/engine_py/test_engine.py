@@ -144,6 +144,16 @@ def test_diff_and_merge_files_with_mscx(tmp_path):
     assert not conflict["success"] and not (tmp_path / "conflict.mscx").exists()
     assert [c["measure_number"] for c in conflict["conflicts"]] == [1]
 
+    resolved_theirs = tmp_path / "resolved_theirs.mscx"
+    picked = merge_files(base, ours, clash, resolved_theirs, resolutions={"notation:1:1": "theirs"})
+    assert picked["success"] and picked["conflicts"] == [] and resolved_theirs.exists()
+    assert "<pitch>59</pitch>" in resolved_theirs.read_text(encoding="utf-8")
+
+    resolved_ours = tmp_path / "resolved_ours.mscx"
+    picked_ours = merge_files(base, ours, clash, resolved_ours, resolutions={"notation:1:1": "ours"})
+    assert picked_ours["success"] and picked_ours["conflicts"] == [] and resolved_ours.exists()
+    assert "<pitch>61</pitch>" in resolved_ours.read_text(encoding="utf-8")
+
 
 # ─── HTTP handler ───────────────────────────────────────────────────────────
 

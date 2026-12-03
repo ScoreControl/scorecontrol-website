@@ -510,4 +510,24 @@ describe("pull requests", () => {
     const { rows: [blob] } = await pg.query<{ format: string; content_type: string }>("select format, content_type from blobs where project_id = $1 and sha256 = $2", [id, mergedSha]);
     expect(blob).toEqual({ format: "MSCX", content_type: "application/xml" });
   });
+
+  it("resolve file and score conflicts when per-conflict resolutions are provided", async () => {
+    const id = await project();
+    const txt = (s: string): FileSpec => ({ path: "notes.txt", bytes: text(s), role: "attachment", format: "OTHER" });
+    const c1 = await commit(id, "main", null, [...score(["a"], "base"), txt("v1")]);
+    await commit(id, "main", c1.hash, [...score(["A"], "theirs"), txt("from-feature")], "feature");
+    await commit(id, "main", c1.hash, [...score(["B"], "ours"), txt("from-main")]);
+    await open(id, "feature");
+
+    const mergedSha = "f".repeat(64);
+    const engine = fakeEngine({
+      merge: () => ({ ok: true, value: { engine: "test", success: true, stats: {}, conflicts: [], merged: { sha256: mergedSha, size: 12 } } }),
+    });
+    const move = vi.fn(async () => {});
+    const resolutions = { "file:notes.txt": "theirs" as const, "notation:1:1": "ours" as const };
+    const merged = await mergePullRequest(owner, id, 1, { db, engine: engine.deps, move, uploadLink: async (p) => p, resolutions });
+    expect(merged.fastForward).toBe(false);
+    expect(engine.engine.merge).toHaveBeenCalledWith(expect.objectContaining({ resolutions }), expect.anything());
+    expect(move).toHaveBeenCalledTimes(1);
+  });
 });

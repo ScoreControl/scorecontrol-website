@@ -5,7 +5,7 @@ import { enforceSubjectLimit } from "@/lib/auth/rate-limit";
 import { validate } from "@/lib/auth/validation";
 import { apiJson, withApiRoute } from "@/lib/api/route";
 import { notFound } from "@/lib/api/errors";
-import { createPullRequestSchema, pullListQuerySchema, pullNumberSchema, updatePullRequestSchema } from "@/lib/api/contract";
+import { createPullRequestSchema, mergePullRequestSchema, pullListQuerySchema, pullNumberSchema, updatePullRequestSchema } from "@/lib/api/contract";
 import { runJobsAfterResponse } from "@/lib/jobs/schedule";
 import * as service from "./service";
 import { pullChanges } from "./changes";
@@ -62,8 +62,11 @@ export const handleMergePull = (request: NextRequest, { params }: Ctx<{ id: stri
   withApiRoute(request, async (caller) => {
     const { id, number } = await params;
     await enforceSubjectLimit("merge", caller.id);
+    const hasBody = Boolean(request.headers.get("content-type")?.includes("application/json"))
+      && request.headers.get("content-length") !== "0";
+    const input = hasBody ? validate(mergePullRequestSchema, await body(request)) : {};
     try {
-      return apiJson(await mergePullRequest(caller.id, id, pullNumber(number)));
+      return apiJson(await mergePullRequest(caller.id, id, pullNumber(number), { resolutions: input.resolutions }));
     } finally {
       // A conflicted merge queued a CONFLICT_NOTES job; start the queue once the response is out.
       runJobsAfterResponse();

@@ -22,10 +22,11 @@ export function scoreRefs(snapshot: Snapshot): { primary: string; native?: strin
  * as "unavailable".
  */
 export async function diffSnapshots(deps: EngineDeps, before: Snapshot, after: Snapshot, timeoutMs: number): Promise<EngineResult<EngineDiff> | null> {
-  if (!deps.engine.enabled || before.primary.sha256 === after.primary.sha256) return null;
+  if (!deps.engine.enabled) return null;
   const old = scoreRefs(before);
   const now = scoreRefs(after);
   if (!old || !now) return null;
+  if (before.primary.sha256 === after.primary.sha256 && old.native === now.native) return null;
   let urls: string[];
   try {
     urls = await Promise.all([old.primary, now.primary, ...(old.native && now.native ? [old.native, now.native] : [])].map(deps.link));

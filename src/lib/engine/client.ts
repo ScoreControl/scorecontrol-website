@@ -18,7 +18,7 @@ export type EngineFailure = "disabled" | "unavailable" | "invalid";
 export type EngineResult<T> = { ok: true; value: T } | { ok: false; reason: EngineFailure; message?: string; code?: string };
 
 export type DiffRequest = { beforeUrl: string; afterUrl: string; beforeNativeUrl?: string; afterNativeUrl?: string };
-export type MergeRequest = { baseUrl: string; oursUrl: string; theirsUrl: string; uploadUrl: string };
+export type MergeRequest = { baseUrl: string; oursUrl: string; theirsUrl: string; uploadUrl: string; resolutions?: Record<string, "ours" | "theirs" | "base"> };
 export type EngineOptions = { timeoutMs: number };
 
 export type EngineConfig = { baseUrl: string; secret: string; bypass?: string };
@@ -100,6 +100,7 @@ export function createEngine(config: EngineConfig | null, fetchImpl: typeof fetc
     }, engineDiffSchema, options),
     merge: (request, options) => call("/api/engine/merge", {
       base_url: request.baseUrl, ours_url: request.oursUrl, theirs_url: request.theirsUrl, upload_url: request.uploadUrl,
+      ...(request.resolutions && Object.keys(request.resolutions).length ? { resolutions: request.resolutions } : {}),
     }, engineMergeSchema, options),
   };
 }

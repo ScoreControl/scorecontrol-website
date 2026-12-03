@@ -37,10 +37,27 @@ export async function pullChanges(userId: string, projectId: string, number: num
     changed: [...after.keys()].filter((p) => before.has(p) && before.get(p) !== after.get(p)),
   };
 
-  const response = (basis: PullChangesResponse["score"]["basis"], changes: PullChangesResponse["score"]["changes"] = [], truncated = false): PullChangesResponse =>
-    ({ baseHash, headHash: head?.hash ?? null, files, score: { basis, changes, truncated } });
+  const response = (
+    basis: PullChangesResponse["score"]["basis"],
+    changes: PullChangesResponse["score"]["changes"] = [],
+    truncated = false,
+    audio?: Record<string, unknown> | null,
+    metadata?: Record<string, unknown> | null,
+  ): PullChangesResponse => ({
+    baseHash,
+    headHash: head?.hash ?? null,
+    files,
+    score: {
+      basis,
+      changes,
+      truncated,
+      ...(audio !== undefined ? { audio } : {}),
+      ...(metadata !== undefined ? { metadata } : {}),
+    },
+  });
   const [sb, sh] = [toSnapshot(baseTree), toSnapshot(headTree)];
-  if (!sh || sb?.primary.sha256 === sh.primary.sha256) return response("unchanged");
+  const nativeSha = (tree: typeof baseTree) => tree.find((f) => f.role === "NATIVE" && (f.format === "MSCZ" || f.format === "MSCX"))?.sha256;
+  if (!sh || (sb?.primary.sha256 === sh.primary.sha256 && nativeSha(baseTree) === nativeSha(headTree))) return response("unchanged");
   if (!sb) return response("unavailable");
   const diff = await diffSnapshots(engine, sb, sh, ENGINE_TIMEOUT_MS);
   if (!diff?.ok) return response("unavailable");
@@ -51,5 +68,5 @@ export async function pullChanges(userId: string, projectId: string, number: num
   const outline = bytes ? readMusicXml(bytes) : null;
   const names = outline ? staffNames(outline) : [];
   const changes = diff.value.changes.map((c) => ({ ...c, partName: c.staff && names.length ? staffName(c.staff, names) : null }));
-  return response("structural_diff", changes, diff.value.truncated);
+  return response("structural_diff", changes, diff.value.truncated, diff.value.audio, diff.value.metadata);
 }

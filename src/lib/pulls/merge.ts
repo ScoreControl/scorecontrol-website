@@ -4,7 +4,7 @@ import { Prisma, type PrismaClient } from "@/generated/prisma/client";
 import { getDb } from "@/lib/db";
 import { apiError } from "@/lib/api/errors";
 import { requireProjectRole } from "@/lib/api/roles";
-import type { MergeResponse, PullConflict } from "@/lib/api/contract";
+import type { MergeResolution, MergeResponse, PullConflict } from "@/lib/api/contract";
 import { blobPath, moveBlob, removeObjects, signedUploadUrl } from "@/lib/storage";
 import { commitHash } from "@/lib/projects/commit";
 import { summarySelect, toCommitSummary } from "@/lib/projects/service";
@@ -35,6 +35,8 @@ export type MergeDeps = {
   move?: (from: string, to: string) => Promise<void>;
   /** Best-effort removal of an engine upload the merge didn't use. */
   discard?: (paths: string[]) => Promise<void>;
+  /** Optional per-conflict choices ("ours" | "theirs" | "base") keyed by conflict.key. */
+  resolutions?: Record<string, MergeResolution>;
 };
 
 const ENGINE_MERGE_TIMEOUT_MS = 45_000;
@@ -110,7 +112,14 @@ type MergedScore = Omit<TreeFile, "blobId"> & { sizeBytes: number };
 type ScoreResult = { files: MergedScore[]; conflicts: PullConflict[] };
 
 /** Both sides changed the score: let the engine merge it, or at least find the overlapping bars. */
-async function mergeScore(projectId: string, base: TreeFile[], ours: TreeFile[], theirs: TreeFile[], deps: Required<Omit<MergeDeps, "db">>): Promise<ScoreResult> {
+async function mergeScore(
+  projectId: string,
+  base: TreeFile[],
+  ours: TreeFile[],
+  theirs: TreeFile[],
+  deps: Required<Omit<MergeDeps, "db" | "resolutions">>,
+  resolutions?: Record<string, MergeResolution>,
+): Promise<ScoreResult> {
   const { engine } = deps;
   if (!engine.engine.enabled) {
     throw apiError("NEEDS_MANUAL_MERGE", "Both branches changed the score, and automatic score merging isn't configured on this server. Merge the target into the source branch in MuseScore, commit, and try again.");
@@ -127,7 +136,7 @@ async function mergeScore(projectId: string, base: TreeFile[], ours: TreeFile[],
     const [baseUrl, oursUrl, theirsUrl, uploadUrl] = links;
     let moved = false;
     try {
-      const result = await engine.engine.merge({ baseUrl, oursUrl, theirsUrl, uploadUrl }, { timeoutMs: ENGINE_MERGE_TIMEOUT_MS });
+      const result = await engine.engine.merge({ baseUrl, oursUrl, theirsUrl, uploadUrl, resolutions }, { timeoutMs: ENGINE_MERGE_TIMEOUT_MS });
       if (!result.ok) engineFailure(result.reason, result.message, result.code);
       const merged = result.value.merged;
       if (!result.value.success || !merged) {
@@ -248,11 +257,11 @@ export async function mergePullRequest(userId: string, projectId: string, number
   if (!base) throw apiError("NEEDS_MANUAL_MERGE", `Branches ${source.name} and ${target.name} share no history.`);
 
   const [baseTree, oursTree, theirsTree] = await Promise.all([treeOf(db, base), treeOf(db, ours.id), treeOf(db, theirs.id)]);
-  const plan = planMerge(baseTree, oursTree, theirsTree);
+  const plan = planMerge(baseTree, oursTree, theirsTree, deps.resolutions);
   let score: ScoreResult = { files: [], conflicts: [] };
   if (plan.scoreConflict) {
     try {
-      score = await mergeScore(projectId, baseTree, oursTree, theirsTree, resolved);
+      score = await mergeScore(projectId, baseTree, oursTree, theirsTree, resolved, deps.resolutions);
     } catch (error) {
       // File conflicts are still worth showing and explaining when the score can't be merged automatically.
       if (!plan.conflicts.length || (error as { code?: string }).code !== "NEEDS_MANUAL_MERGE") throw error;

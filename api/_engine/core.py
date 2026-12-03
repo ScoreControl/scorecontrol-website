@@ -131,18 +131,48 @@ def diff_files(before: Path, after: Path, before_native: Path | None = None, aft
     return result
 
 
-def merge_files(base: Path, ours: Path, theirs: Path, output: Path) -> dict[str, Any]:
-    """3-way merge of three .mscz/.mscx files into `output`. With conflicts nothing is written."""
+def _conflict_key(item: dict[str, Any], seen: dict[str, int]) -> str:
+    """Matches conflictKey + withUniqueKeys in src/lib/pulls/merge.ts."""
+    layer = _text(item.get("layer")) or "notation"
+    staff = _text(item.get("staff_id")) or ""
+    measure = item.get("measure_number")
+    location = _text(item.get("location")) or ""
+    suffix = str(int(measure)) if str(measure).isdigit() else location
+    base_key = f"{layer}:{staff}:{suffix}"
+    n = seen.get(base_key, 0) + 1
+    seen[base_key] = n
+    return base_key if n == 1 else f"{base_key}#{n}"
+
+
+def merge_files(
+    base: Path,
+    ours: Path,
+    theirs: Path,
+    output: Path,
+    resolutions: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """3-way merge of three .mscz/.mscx files into `output`. With unresolved conflicts nothing is written."""
     from musicdiff.merge import merge_scores
 
     for path, name in ((base, "The common ancestor's score"), (ours, "The target's score"), (theirs, "The source's score")):
         _check_musescore(path, name)
-    merged = merge_scores(base, ours, theirs, output, strategy="fail", write_on_conflict=False)
+    resolver = None
+    if resolutions:
+        seen: dict[str, int] = {}
+
+        def _resolve(conflict: Any) -> str:
+            key = _conflict_key(conflict.to_dict(), seen)
+            choice = resolutions.get(key)
+            return choice if choice in ("ours", "theirs", "base") else "fail"
+
+        resolver = _resolve
+    merged = merge_scores(base, ours, theirs, output, strategy="fail", resolver=resolver, write_on_conflict=False)
+    unresolved = [c for c in merged.conflicts if getattr(c, "resolution", "unresolved") == "unresolved"]
     return {
         "engine": ENGINE_VERSION,
         "success": bool(merged.success) and output.exists(),
         "stats": {str(k): int(v) for k, v in (merged.stats or {}).items() if isinstance(v, (int, float))},
-        "conflicts": [_conflict(c.to_dict()) for c in merged.conflicts],
+        "conflicts": [_conflict(c.to_dict()) for c in unresolved],
     }
 
 
