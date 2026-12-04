@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest, type NextResponse } from "next/server";
 import { AUTH_COOKIE } from "@/lib/auth/cookies";
-import { handleConfirm, handleGoogleSignIn } from "@/lib/auth/routes";
+import { handleChangePassword, handleConfirm, handleGoogleSignIn } from "@/lib/auth/routes";
+import { userHasPassword } from "@/lib/auth/user";
 import * as rateLimit from "@/lib/auth/rate-limit";
 import { rateLimited } from "@/lib/auth/errors";
 
@@ -84,5 +85,51 @@ describe("Google sign-in", () => {
     vi.stubEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY", "");
     const response = await start();
     expect(response.headers.get("location")).toBe("http://localhost:3000/login?error=unavailable");
+  });
+
+  it("detects OAuth-only users without a password and allows initial password setup without currentPassword", async () => {
+    const googleOnlyUser = {
+      id: userId,
+      aud: "authenticated",
+      role: "authenticated",
+      email: "musician@gmail.com",
+      app_metadata: { provider: "google", providers: ["google"] },
+      user_metadata: {},
+      created_at: new Date().toISOString(),
+    };
+    expect(userHasPassword(googleOnlyUser as never)).toBe(false);
+    expect(userHasPassword({ ...googleOnlyUser, app_metadata: { provider: "google", providers: ["google", "email"] } } as never)).toBe(true);
+    expect(userHasPassword({ ...googleOnlyUser, user_metadata: { password_configured: true } } as never)).toBe(true);
+
+    // Complete Google OAuth sign-in so we have a real browser session cookie.
+    const started = await start();
+    fetchMock.mockResolvedValueOnce(json({ ...session(), user: googleOnlyUser }));
+    const confirmed = await handleConfirm(new NextRequest("http://localhost:3000/auth/confirm?code=google-code",
+      { headers: { cookie: cookieHeader(started) } }));
+    const authedCookie = cookieHeader(confirmed);
+
+    // POST /api/auth/password without currentPassword: getUser -> updateUser -> signOut(others).
+    fetchMock.mockResolvedValueOnce(json(googleOnlyUser));
+    fetchMock.mockResolvedValueOnce(json({ ...googleOnlyUser, app_metadata: { provider: "google", providers: ["google", "email"] }, user_metadata: { password_configured: true } }));
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+
+    const pwRes = await handleChangePassword(new NextRequest("http://localhost:3000/api/auth/password", {
+      method: "POST",
+      headers: {
+        origin: "http://localhost:3000",
+        "content-type": "application/json",
+        cookie: authedCookie,
+      },
+      body: JSON.stringify({ password: "new-plugin-password-123" }),
+    }));
+    expect(pwRes.status).toBe(200);
+    expect(await pwRes.json()).toEqual({ data: { status: "password_updated", otherSessionsRevoked: true } });
+
+    const updateCall = fetchMock.mock.calls.find(([url, init]) => String(url).endsWith("/auth/v1/user") && init?.method === "PUT");
+    expect(updateCall).toBeTruthy();
+    expect(JSON.parse(String(updateCall![1]?.body))).toMatchObject({
+      password: "new-plugin-password-123",
+      data: { password_configured: true },
+    });
   });
 });

@@ -3,6 +3,7 @@
 export const LOGIN_PATH = "/login";
 export const HOME_PATH = "/";
 export const RESET_PASSWORD_PATH = "/reset-password";
+export const SETUP_PASSWORD_PATH = "/setup-password";
 /** Backend email-confirmation route; must be in the Supabase redirect allowlist. */
 export const CONFIRM_PATH = "/auth/confirm";
 
@@ -34,4 +35,10 @@ export function loginPath(options: { error?: LoginError; status?: LoginStatus; n
   if (next && next !== HOME_PATH) params.set("next", next);
   const query = params.toString();
   return query ? `${LOGIN_PATH}?${query}` : LOGIN_PATH;
+}
+
+export function setupPasswordPath(next?: string): string {
+  const safe = safeReturnPath(next);
+  if (!safe || safe === HOME_PATH || safe === SETUP_PASSWORD_PATH) return SETUP_PASSWORD_PATH;
+  return `${SETUP_PASSWORD_PATH}?next=${encodeURIComponent(safe)}`;
 }

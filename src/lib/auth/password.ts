@@ -50,8 +50,11 @@ export async function verifyCurrentPassword(email: string, password: string, use
 }
 
 /** Update the signed-in user's password, then revoke their other sessions. */
-export async function updatePassword(client: SupabaseClient, execute: Execute, password: string) {
-  const { error } = await execute(() => client.auth.updateUser({ password }));
+export async function updatePassword(client: SupabaseClient, execute: Execute, password: string, initialSetup = false) {
+  const payload = initialSetup
+    ? { password, data: { password_configured: true } }
+    : { password };
+  const { error } = await execute(() => client.auth.updateUser(payload));
   if (error) {
     if (error.code === "same_password") {
       throw new AuthHttpError(400, "SAME_PASSWORD", "Choose a password different from your current one.",

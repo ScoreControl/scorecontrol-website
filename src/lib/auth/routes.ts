@@ -16,7 +16,7 @@ import { deleteProjectBlobs } from "@/lib/storage";
 import { CONFIRM_PATH, HOME_PATH, RESET_PASSWORD_PATH, loginPath, type LoginError } from "./paths";
 import { hasRecentEmailProof, reauthenticationRequired, updatePassword, verifyCurrentPassword } from "./password";
 import { enforceRateLimit, enforceSubjectLimit } from "./rate-limit";
-import { authUser, getCurrentUser, getIdentity } from "./user";
+import { authUser, getCurrentUser, getIdentity, getRawUser, safeUser, userHasPassword } from "./user";
 import {
   changePasswordSchema, claimUsernameSchema, deleteAccountSchema, emailRequestSchema, loginSchema, logoutSchema,
   resetPasswordSchema, signupSchema, tokenHashSchema, validate,
@@ -352,19 +352,26 @@ async function requireReauthentication(request: NextRequest, client: AuthContext
   await verifyCurrentPassword(user.email, currentPassword, user.id, request.signal);
 }
 
-/** Signed-in password change. Requires the current password unless the session recently proved email control. */
+/**
+ * Signed-in password change or initial password setup for OAuth-only accounts.
+ * Existing password accounts require the current password (or a recent reset link);
+ * OAuth-only accounts without a password can set one directly so they can log in on the plugin.
+ */
 export function handleChangePassword(request: NextRequest) {
   return run(request, async (getContext) => {
     const input = validate(changePasswordSchema, await readJson(request));
     await enforceRateLimit(request, "login");
     const { client, bridge, execute } = getContext();
-    const user = await execute(() => getIdentity(client));
-    if (!user) {
+    const rawUser = await execute(() => getRawUser(client));
+    if (!rawUser) {
       bridge.clear();
       return errorResponse(unauthenticated());
     }
-    await requireReauthentication(request, client, execute, user, input.currentPassword);
-    return authJson(await updatePassword(client, execute, input.password));
+    const hasPassword = userHasPassword(rawUser);
+    if (hasPassword) {
+      await requireReauthentication(request, client, execute, safeUser(rawUser), input.currentPassword);
+    }
+    return authJson(await updatePassword(client, execute, input.password, !hasPassword));
   }, true);
 }
 

@@ -1,8 +1,10 @@
 import { Barlow_Condensed } from "next/font/google";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import SiteLayout from "./components/SiteLayout";
 import ProjectsDashboard from "@/components/projects/ProjectsDashboard";
-import { getCurrentUser } from "@/lib/auth/user";
+import { getCurrentUser, pageUserHasPassword } from "@/lib/auth/user";
+import { SETUP_PASSWORD_PATH } from "@/lib/auth/paths";
 
 const heroFont = Barlow_Condensed({
   subsets: ["latin"],
@@ -16,6 +18,9 @@ export default async function Home() {
   const user = await getCurrentUser();
 
   if (user) {
+    if (!(await pageUserHasPassword())) {
+      redirect(SETUP_PASSWORD_PATH);
+    }
     return (
       <SiteLayout user={user}>
         <ProjectsDashboard user={user} />
