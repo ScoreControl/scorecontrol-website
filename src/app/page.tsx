@@ -63,6 +63,20 @@ export default async function Home() {
           <Link href="/about" className="hover:underline">
             About
           </Link>
+          <span aria-hidden="true">|</span>
+          <Link href="/docs" className="hover:underline">
+            Docs
+          </Link>
+          <span aria-hidden="true">|</span>
+          <a
+            href="https://raw.githubusercontent.com/ScoreControl/musescore-plugin/main/ScoreControlPlugin.qml"
+            download="ScoreControlPlugin.qml"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:underline"
+          >
+            Download Plugin
+          </a>
         </nav>
       </section>
     </SiteLayout>

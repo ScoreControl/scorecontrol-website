@@ -35,6 +35,12 @@ export default function NavbarUserMenu({ user }: { user?: NavUser | null }) {
     return (
       <div className="flex items-center gap-4">
         <Link
+          href="/docs"
+          className="font-mono text-sm text-navbar-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 sm:text-base"
+        >
+          Docs
+        </Link>
+        <Link
           href="/login"
           className="font-mono text-sm text-navbar-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 sm:text-base"
         >
@@ -60,6 +66,12 @@ export default function NavbarUserMenu({ user }: { user?: NavUser | null }) {
         className="font-mono text-sm text-navbar-text hover:underline sm:text-base"
       >
         Projects
+      </Link>
+      <Link
+        href="/docs"
+        className="font-mono text-sm text-navbar-text hover:underline sm:text-base"
+      >
+        Docs
       </Link>
       <Link
         href="/account"

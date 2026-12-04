@@ -219,6 +219,21 @@ export default async function AboutPage() {
                   </Link>
                 </>
               )}
+              <a
+                href="https://raw.githubusercontent.com/ScoreControl/musescore-plugin/main/ScoreControlPlugin.qml"
+                download="ScoreControlPlugin.qml"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-secondary/30 bg-[var(--accent-soft)] px-4 py-2.5 text-sm font-semibold text-secondary transition hover:border-secondary"
+              >
+                ↓ Download Plugin
+              </a>
+              <Link
+                href="/docs"
+                className="rounded-lg border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--ink-2)] transition hover:border-primary hover:text-[var(--ink)]"
+              >
+                Read Docs
+              </Link>
             </div>
           </div>
 
