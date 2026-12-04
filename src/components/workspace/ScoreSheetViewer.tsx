@@ -19,7 +19,7 @@ const TONE_STYLES: Record<HighlightTone, { fill: string; stroke: string }> = {
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 
-// Cache fetched score blobs per tab session so switching measure excerpts is instant.
+// Cache fetched score blobs per tab session so switching views/excerpts is instant.
 const blobCache = new Map<string, Promise<Blob>>();
 
 function fetchScoreBlob(projectId: string, sha256: string): Promise<Blob> {
@@ -43,7 +43,6 @@ function applyMeasureOverlays(
   highlightMeasures: Set<number>,
   highlightTone: HighlightTone,
   selectedMeasure: { part: string; measure: number } | null | undefined,
-  onMeasureClick: (info: { part: string; measure: number }) => void,
 ) {
   const svgs = Array.from(container.querySelectorAll("svg"));
   if (!svgs.length) return;
@@ -55,7 +54,7 @@ function applyMeasureOverlays(
   if (!graphic?.MeasureList?.length) return;
 
   const pages = graphic.MusicPages ?? [];
-  // Inside VexFlow's SVG, viewBox already handles osmd.Zoom, so SVG coordinates are unzoomed (10 units/space).
+  // Inside VexFlow's SVG, viewBox already applies osmd.Zoom, so SVG coordinates are unzoomed (10 units/space).
   const unit = 10;
   const tone = TONE_STYLES[highlightTone];
 
@@ -65,7 +64,6 @@ function applyMeasureOverlays(
     getYForLine?: (line: number) => number;
   };
 
-  // Aggregate bounding box per (pageIdx, measureNumber) across all visible staves using exact VexFlow staves.
   type Box = {
     pageIdx: number;
     measureNumber: number;
@@ -167,6 +165,7 @@ function applyMeasureOverlays(
     const hit = document.createElementNS(SVG_NS, "rect");
     hit.setAttribute("data-sc-overlay", "true");
     hit.setAttribute("data-sc-measure", String(box.measureNumber));
+    hit.setAttribute("data-sc-part", box.partName);
     hit.setAttribute("x", x.toFixed(1));
     hit.setAttribute("y", y.toFixed(1));
     hit.setAttribute("width", width.toFixed(1));
@@ -176,9 +175,6 @@ function applyMeasureOverlays(
     const title = document.createElementNS(SVG_NS, "title");
     title.textContent = `${box.partName}, measure ${box.measureNumber} (click to seek)`;
     hit.appendChild(title);
-    hit.addEventListener("click", () =>
-      onMeasureClick({ part: box.partName, measure: box.measureNumber }),
-    );
     svg.appendChild(hit);
   }
 }
@@ -231,19 +227,19 @@ export default function ScoreSheetViewer({
   selectedMeasure?: { part: string; measure: number } | null;
   onSelectMeasure?: (info: { part: string; measure: number }) => void;
 }) {
-  const containerRef = useRef<HTMLDivElement | null>(null);
+  const displayRef = useRef<HTMLDivElement | null>(null);
+  const scratchRef = useRef<HTMLDivElement | null>(null);
   const viewerWrapRef = useRef<HTMLDivElement | null>(null);
   const osmdRef = useRef<OpenSheetMusicDisplay | null>(null);
   const playerRef = useRef<ScorePlayer | null>(null);
-  const autoPlayNextPageRef = useRef(false);
-  const pageTurnRef = useRef({
-    canAdvance: false,
-    advance: () => {},
-  });
+  const pageCacheRef = useRef<Map<string, SVGElement[]>>(new Map());
+  const playingMeasureRef = useRef<number | null>(null);
+
   const [zoom, setZoom] = useState(compact ? 58 : 70);
   const [containerWidth, setContainerWidth] = useState(900);
   // "auto" dynamically fits bars to viewer width & part count; 0 = All measures
   const [pageSizeMode, setPageSizeMode] = useState<"auto" | 8 | 16 | 32 | 0>("auto");
+  const [sheetVersion, setSheetVersion] = useState(0);
   const [rendering, setRendering] = useState(true);
   const [error, setError] = useState("");
   const [meta, setMeta] = useState<{
@@ -283,7 +279,6 @@ export default function ScoreSheetViewer({
     return Math.max(2, barsPerRow * targetRowsPerPage);
   }, [containerWidth, zoom, targetRowsPerPage]);
 
-  // Self-correcting cap measured from OSMD's actual laid-out MusicSystems so Auto never overflows.
   const fitKey = `${projectId}:${sha256}:${containerWidth}:${zoom}:${targetRowsPerPage}`;
   const [measuredFit, setMeasuredFit] = useState<{ key: string; bars: number } | null>(null);
   const autoPageSize =
@@ -315,31 +310,51 @@ export default function ScoreSheetViewer({
       ? Math.min(totalMeasures > 0 ? totalMeasures : safePage * pageSize, safePage * pageSize)
       : undefined;
 
+  // Keep latest pagination state in a ref so continuous playback can flip pages without stopping audio.
+  const pagingRef = useRef({
+    isExternallyBounded,
+    pageSize,
+    totalPages,
+    safePage,
+    pageKey,
+  });
   useEffect(() => {
-    pageTurnRef.current = {
-      canAdvance: !isExternallyBounded && pageSize > 0 && safePage < totalPages,
-      advance: () => setPageState({ key: pageKey, num: safePage + 1 }),
+    pagingRef.current = {
+      isExternallyBounded,
+      pageSize,
+      totalPages,
+      safePage,
+      pageKey,
     };
-  }, [isExternallyBounded, pageSize, safePage, totalPages, pageKey]);
+  }, [isExternallyBounded, pageSize, totalPages, safePage, pageKey]);
 
   useEffect(() => {
-    const player = new ScorePlayer(
-      ({ state, currentMeasure, progress }) => {
-        setPlayState(state);
-        setPlayingMeasure(currentMeasure);
-        setPlayProgress(progress);
-        updatePlayheadOverlay(containerRef.current, currentMeasure);
-      },
-      () => {
-        if (pageTurnRef.current.canAdvance) {
-          autoPlayNextPageRef.current = true;
-          pageTurnRef.current.advance();
+    const player = new ScorePlayer(({ state, currentMeasure, progress }) => {
+      playingMeasureRef.current = currentMeasure;
+      setPlayState(state);
+      setPlayingMeasure(currentMeasure);
+      setPlayProgress(progress);
+      updatePlayheadOverlay(displayRef.current, currentMeasure);
+
+      // Automatically flip to the page containing the currently playing measure (audio never stops).
+      const pg = pagingRef.current;
+      if (
+        state === "playing" &&
+        currentMeasure !== null &&
+        !pg.isExternallyBounded &&
+        pg.pageSize > 0
+      ) {
+        const neededPage = Math.min(
+          pg.totalPages,
+          Math.max(1, Math.floor((currentMeasure - 1) / pg.pageSize) + 1),
+        );
+        if (neededPage !== pg.safePage) {
+          setPageState({ key: pg.pageKey, num: neededPage });
         }
-      },
-    );
+      }
+    });
     playerRef.current = player;
     return () => {
-      autoPlayNextPageRef.current = false;
       player.dispose();
       playerRef.current = null;
     };
@@ -363,14 +378,17 @@ export default function ScoreSheetViewer({
     [highlightKey],
   );
 
+  // Effect 1: Load and parse the MusicXML/.mxl blob ONCE per score (never re-parsed on page turns).
   useEffect(() => {
     let cancelled = false;
-    const container = containerRef.current;
-    if (!container) return;
+    const scratch = scratchRef.current;
+    if (!scratch) return;
 
     let instance: OpenSheetMusicDisplay | null = null;
     setRendering(true);
     setError("");
+    pageCacheRef.current.clear();
+    playerRef.current?.stop();
 
     (async () => {
       try {
@@ -378,12 +396,12 @@ export default function ScoreSheetViewer({
           fetchScoreBlob(projectId, sha256),
           import("opensheetmusicdisplay"),
         ]);
-        if (cancelled || !containerRef.current) return;
+        if (cancelled || !scratchRef.current) return;
 
-        containerRef.current.innerHTML = "";
-        instance = new OSMD(containerRef.current, {
+        scratchRef.current.innerHTML = "";
+        instance = new OSMD(scratchRef.current, {
           backend: "svg",
-          autoResize: true,
+          autoResize: false,
           pageFormat: "Endless",
           newSystemFromXML: false,
           newPageFromXML: false,
@@ -393,35 +411,12 @@ export default function ScoreSheetViewer({
           drawCredits: false,
           drawPartNames: true,
           drawMeasureNumbers: true,
-          drawFromMeasureNumber: effectiveFrom ?? 0,
-          drawUpToMeasureNumber: effectiveTo ?? Number.MAX_SAFE_INTEGER,
         });
-        instance.Zoom = zoom / 100;
-        osmdRef.current = instance;
 
         await instance.load(blob);
         if (cancelled) return;
 
-        instance.render();
-        if (cancelled) return;
-
-        // If Auto mode still wrapped into more systems than targetRowsPerPage, snap to the exact
-        // count of measures that fit in targetRowsPerPage so nothing spills onto an extra row/page.
-        if (pageSizeMode === "auto" && !isExternallyBounded) {
-          const allSystems = (instance.GraphicSheet?.MusicPages ?? []).flatMap(
-            (p) => p.MusicSystems ?? [],
-          );
-          if (allSystems.length > targetRowsPerPage) {
-            const fitBars = allSystems
-              .slice(0, targetRowsPerPage)
-              .reduce((sum, sys) => sum + (sys.GraphicalMeasures?.length ?? 0), 0);
-            if (fitBars > 0 && fitBars < pageSize) {
-              setMeasuredFit({ key: fitKey, bars: fitBars });
-              return;
-            }
-          }
-        }
-
+        osmdRef.current = instance;
         const sheet = instance.Sheet;
         setMeta({
           title: sheet?.TitleString || path.split("/").pop() || "Score",
@@ -429,25 +424,15 @@ export default function ScoreSheetViewer({
           measures: sheet?.SourceMeasures?.length ?? 0,
         });
 
-        applyMeasureOverlays(
+        // Load continuous playback for the full score (or the externally bounded excerpt).
+        const extracted = extractPlaybackEvents(
           instance,
-          containerRef.current,
-          highlightSet,
-          highlightTone,
-          selectedMeasure,
-          (info) => {
-            playerRef.current?.seekToMeasure(info.measure);
-            onSelectMeasure?.(info);
-          },
+          isExternallyBounded ? fromMeasure : undefined,
+          isExternallyBounded ? toMeasure : undefined,
         );
-        const extracted = extractPlaybackEvents(instance, effectiveFrom, effectiveTo);
         playerRef.current?.load(extracted);
         setHasAudio(extracted.events.length > 0);
-        setRendering(false);
-        if (autoPlayNextPageRef.current && extracted.events.length > 0) {
-          autoPlayNextPageRef.current = false;
-          playerRef.current?.play();
-        }
+        setSheetVersion((v) => v + 1);
       } catch (err) {
         if (cancelled) return;
         if (err instanceof Error && err.name === "AbortError") return;
@@ -463,6 +448,7 @@ export default function ScoreSheetViewer({
     return () => {
       cancelled = true;
       osmdRef.current = null;
+      pageCacheRef.current.clear();
       if (instance) {
         try {
           instance.destroy();
@@ -471,22 +457,132 @@ export default function ScoreSheetViewer({
         }
       }
     };
+  }, [projectId, sha256, path, compact, isExternallyBounded, fromMeasure, toMeasure]);
+
+  // Effect 2: Render/swap the active page (instant if prerendered!) and prerender upcoming pages in the background.
+  useEffect(() => {
+    const instance = osmdRef.current;
+    const scratch = scratchRef.current;
+    const display = displayRef.current;
+    if (!instance || !scratch || !display || sheetVersion === 0) return;
+
+    const layoutSig = `${sheetVersion}:${containerWidth}:${zoom}:${highlightKey}:${highlightTone}:${selectedMeasure?.measure ?? ""}`;
+    const makeKey = (from?: number, to?: number) => `${layoutSig}:${from ?? 0}-${to ?? 0}`;
+
+    const renderRangeToSvgs = (from?: number, to?: number): SVGElement[] => {
+      const key = makeKey(from, to);
+      const cached = pageCacheRef.current.get(key);
+      if (cached) return cached;
+
+      instance.setOptions({
+        drawTitle: !compact && (from === undefined || from <= 1),
+        drawSubtitle: !compact && (from === undefined || from <= 1),
+        drawComposer: !compact && (from === undefined || from <= 1),
+        drawFromMeasureNumber: from ?? 0,
+        drawUpToMeasureNumber: to ?? Number.MAX_SAFE_INTEGER,
+      });
+      instance.Zoom = zoom / 100;
+      instance.render();
+
+      applyMeasureOverlays(
+        instance,
+        scratch,
+        highlightSet,
+        highlightTone,
+        selectedMeasure,
+      );
+
+      const svgs = Array.from(scratch.querySelectorAll("svg")).map(
+        (svg) => svg.cloneNode(true) as SVGElement,
+      );
+      // Cap cache size to 24 pages so memory stays tiny on huge scores.
+      if (pageCacheRef.current.size > 24) {
+        const oldest = pageCacheRef.current.keys().next().value;
+        if (oldest) pageCacheRef.current.delete(oldest);
+      }
+      pageCacheRef.current.set(key, svgs);
+      return svgs;
+    };
+
+    const currentKey = makeKey(effectiveFrom, effectiveTo);
+    const wasCached = pageCacheRef.current.has(currentKey);
+    const svgs = renderRangeToSvgs(effectiveFrom, effectiveTo);
+
+    // Self-correcting Auto fit check on uncached renders so bars never spill into an extra system.
+    if (!wasCached && pageSizeMode === "auto" && !isExternallyBounded) {
+      const allSystems = (instance.GraphicSheet?.MusicPages ?? []).flatMap(
+        (p) => p.MusicSystems ?? [],
+      );
+      if (allSystems.length > targetRowsPerPage) {
+        const fitBars = allSystems
+          .slice(0, targetRowsPerPage)
+          .reduce((sum, sys) => sum + (sys.GraphicalMeasures?.length ?? 0), 0);
+        if (fitBars > 0 && fitBars < pageSize) {
+          pageCacheRef.current.delete(currentKey);
+          setMeasuredFit({ key: fitKey, bars: fitBars });
+          return;
+        }
+      }
+    }
+
+    display.innerHTML = "";
+    for (const svg of svgs) {
+      display.appendChild(svg.cloneNode(true));
+    }
+    updatePlayheadOverlay(display, playingMeasureRef.current);
+    setRendering(false);
+
+    // Prerender the next 2 pages in the background so page turns during playback are instant.
+    if (isExternallyBounded || pageSize <= 0 || safePage >= totalPages) return;
+    let cancelled = false;
+    const pagesToPreload = [safePage + 1, safePage + 2].filter((p) => p <= totalPages);
+    let idx = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const scheduleNext = () => {
+      if (cancelled || idx >= pagesToPreload.length) return;
+      const pNum = pagesToPreload[idx++];
+      const pFrom = (pNum - 1) * pageSize + 1;
+      const pTo = Math.min(totalMeasures, pNum * pageSize);
+      const pKey = makeKey(pFrom, pTo);
+      if (pageCacheRef.current.has(pKey)) {
+        scheduleNext();
+        return;
+      }
+      timer = setTimeout(() => {
+        if (cancelled || osmdRef.current !== instance) return;
+        try {
+          renderRangeToSvgs(pFrom, pTo);
+        } catch {
+          // ignore background prerender errors
+        }
+        scheduleNext();
+      }, 120);
+    };
+    scheduleNext();
+
+    return () => {
+      cancelled = true;
+      if (timer) clearTimeout(timer);
+    };
   }, [
-    projectId,
-    sha256,
-    path,
+    sheetVersion,
+    containerWidth,
+    zoom,
     compact,
     effectiveFrom,
     effectiveTo,
-    zoom,
+    highlightKey,
     highlightSet,
     highlightTone,
     selectedMeasure,
-    onSelectMeasure,
     pageSizeMode,
     isExternallyBounded,
     targetRowsPerPage,
     pageSize,
+    safePage,
+    totalPages,
+    totalMeasures,
     fitKey,
   ]);
 
@@ -543,7 +639,12 @@ export default function ScoreSheetViewer({
               ) : (
                 <button
                   type="button"
-                  onClick={() => playerRef.current?.play()}
+                  onClick={() => {
+                    if (playState === "idle" && effectiveFrom && effectiveFrom > 1) {
+                      playerRef.current?.seekToMeasure(effectiveFrom);
+                    }
+                    playerRef.current?.play();
+                  }}
                   className="rounded bg-secondary px-2 py-0.5 text-[11px] font-semibold text-white hover:bg-secondary/90"
                   aria-label="Play score"
                 >
@@ -659,8 +760,29 @@ export default function ScoreSheetViewer({
             </div>
           )}
           <div
-            ref={containerRef}
+            ref={displayRef}
+            onClick={(e) => {
+              const rect = (e.target as Element | null)?.closest?.(
+                "rect[data-sc-measure]",
+              );
+              if (!rect) return;
+              const m = Number.parseInt(
+                rect.getAttribute("data-sc-measure") ?? "",
+                10,
+              );
+              const part = rect.getAttribute("data-sc-part") ?? "Score";
+              if (Number.isFinite(m)) {
+                playerRef.current?.seekToMeasure(m);
+                onSelectMeasure?.({ part, measure: m });
+              }
+            }}
             className={`[&_svg]:max-w-full ${rendering ? "opacity-0" : "opacity-100 transition-opacity"}`}
+          />
+          {/* Hidden offscreen OSMD target matching viewer width, used to render & prerender pages without flicker. */}
+          <div
+            ref={scratchRef}
+            aria-hidden="true"
+            className="pointer-events-none invisible absolute left-3 right-3 top-3 -z-10"
           />
         </div>
       )}
