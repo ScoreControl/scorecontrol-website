@@ -13,6 +13,12 @@ import {
   type ScoreChange,
 } from "@/lib/ui/api";
 import { branchColor, fmtShortDate, hasRole } from "@/lib/ui/format";
+import {
+  conflictMeasureRange,
+  formatConflictsAsText,
+  formatDiffAsText,
+  groupChangesByMeasureRange,
+} from "@/lib/ui/diffRanges";
 import ScoreSheetViewer from "./ScoreSheetViewer";
 
 type LayerBucket = { label: string; items: unknown[] };
@@ -190,9 +196,12 @@ export default function PullRequestDetail({
   const [error, setError] = useState("");
   const loading = loadedKey !== fetchKey;
 
-  const [diffMode, setDiffMode] = useState<"list" | "split">("list");
+  const [diffMode, setDiffMode] = useState<"list" | "split" | "text">("list");
+  const [diffSide, setDiffSide] = useState<"base" | "head">("head");
+  const [conflictSide, setConflictSide] = useState<"ours" | "theirs">("ours");
   const [showMeasureOps, setShowMeasureOps] = useState(false);
-  const [focusedMeasure, setFocusedMeasure] = useState<number | "all">("all");
+  const [showConflictText, setShowConflictText] = useState(false);
+  const [focusedRangeId, setFocusedRangeId] = useState<string>("all");
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState("");
   const [manualMergeMsg, setManualMergeMsg] = useState("");
@@ -226,7 +235,8 @@ export default function PullRequestDetail({
         setBaseCommit(null);
         setHeadCommit(null);
         setTargetCommit(null);
-        setFocusedMeasure("all");
+        setFocusedRangeId("all");
+        setShowConflictText(false);
         setLoadedKey(fetchKey);
 
         const targetBranch = prRes.pullRequest.target;
@@ -404,42 +414,47 @@ export default function PullRequestDetail({
     return { visibleChanges: deduped, hiddenMeasureOps: 0 };
   }, [changes, showMeasureOps]);
 
-  const changedMeasures = useMemo(() => {
+  const changedRanges = useMemo(
+    () => groupChangesByMeasureRange(visibleChanges),
+    [visibleChanges],
+  );
+
+  const measureRangesOnly = useMemo(
+    () => changedRanges.filter((g) => g.from !== null && g.to !== null),
+    [changedRanges],
+  );
+
+  const changedMeasureSet = useMemo(() => {
     const nums = new Set<number>();
     for (const ch of visibleChanges) {
       const parsed = ch.measure ? Number.parseInt(ch.measure, 10) : Number.NaN;
       if (Number.isFinite(parsed) && parsed > 0) nums.add(parsed);
     }
-    return Array.from(nums).sort((a, b) => a - b);
+    return nums;
   }, [visibleChanges]);
 
-  const changedMeasureSet = useMemo(
-    () => new Set(changedMeasures),
-    [changedMeasures],
+  const diffTextOutput = useMemo(
+    () =>
+      formatDiffAsText(changedRanges, {
+        fromLabel: `Base (${changes?.baseHash?.slice(0, 7) ?? "base"})`,
+        toLabel: `Source (${changes?.headHash?.slice(0, 7) ?? "source"})`,
+      }),
+    [changedRanges, changes?.baseHash, changes?.headHash],
   );
 
-  const groupedChanges = useMemo(() => {
-    const groups = new Map<string, ScoreChange[]>();
-    for (const ch of visibleChanges) {
-      const mLabel = ch.measure ? `Measure ${ch.measure}` : "Score-level";
-      const sLabel =
-        ch.partName ?? (ch.staff && ch.staff > 0 ? `Staff ${ch.staff}` : "All");
-      const key = `${mLabel} · ${sLabel}`;
-      const arr = groups.get(key) ?? [];
-      arr.push(ch);
-      groups.set(key, arr);
-    }
-    return Array.from(groups.entries());
-  }, [visibleChanges]);
-
-  const conflicts: PullConflict[] = pr?.conflicts ?? [];
+  const conflicts: PullConflict[] = useMemo(() => pr?.conflicts ?? [], [pr]);
   const activeConflict = conflicts[selectedConflictIdx] ?? null;
-  const conflictHighlightSet = useMemo(
+  const activeConflictRange = useMemo(
+    () => conflictMeasureRange(conflicts, activeConflict?.measure ?? null),
+    [conflicts, activeConflict],
+  );
+  const conflictsTextOutput = useMemo(
     () =>
-      activeConflict && activeConflict.measure !== null
-        ? new Set([activeConflict.measure])
-        : new Set<number>(),
-    [activeConflict],
+      formatConflictsAsText(conflicts, {
+        target: pr?.target ?? "target",
+        source: pr?.source ?? "source",
+      }),
+    [conflicts, pr?.target, pr?.source],
   );
 
   if (loading) {
@@ -485,8 +500,10 @@ export default function PullRequestDetail({
     (f) => f.format === "MUSICXML" || f.format === "MXL",
   );
   const canSplitPreview = Boolean(baseXml && headXml);
-  const activeDiffMeasure =
-    focusedMeasure === "all" ? null : focusedMeasure;
+  const activeRange =
+    focusedRangeId === "all"
+      ? null
+      : measureRangesOnly.find((r) => r.id === focusedRangeId) ?? null;
   const resolvedCount = conflicts.filter((c) => Boolean(resolutions[c.key])).length;
   const allResolved = conflicts.length > 0 && resolvedCount === conflicts.length;
   const canEdit = pr.status === "open" && hasRole(role, "editor");
@@ -659,6 +676,17 @@ export default function PullRequestDetail({
                   Generating Claude AI conflict explanations...
                 </span>
               )}
+              <button
+                type="button"
+                onClick={() => setShowConflictText((s) => !s)}
+                className={`rounded-md border px-2.5 py-1.5 text-xs font-medium ${
+                  showConflictText
+                    ? "border-secondary bg-[var(--accent-soft)] text-secondary"
+                    : "border-[var(--line)] bg-white hover:border-primary"
+                }`}
+              >
+                {showConflictText ? "Hide text diff" : "Text diff"}
+              </button>
               {canEdit && (
                 <>
                   <button
@@ -691,6 +719,29 @@ export default function PullRequestDetail({
               )}
             </div>
           </div>
+
+          {showConflictText && (
+            <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
+              <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 font-mono text-xs">
+                <span className="font-semibold text-[var(--ink)]">
+                  Conflicts · Plain Text Output
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(conflictsTextOutput);
+                    onToast("Copied conflict text diff.");
+                  }}
+                  className="rounded border border-[var(--line)] bg-white px-2.5 py-0.5 text-[11px] hover:border-secondary"
+                >
+                  Copy
+                </button>
+              </div>
+              <pre className="max-h-80 overflow-auto p-4 font-mono text-xs leading-relaxed text-[var(--ink)]">
+                {conflictsTextOutput}
+              </pre>
+            </div>
+          )}
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
             <aside className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
@@ -760,46 +811,56 @@ export default function PullRequestDetail({
                   {activeConflict.description}
                 </p>
 
-                {activeConflict.measure !== null && targetXml && headXml && (
+                {activeConflictRange && targetXml && headXml && (
                   <div className="space-y-2">
-                    <div className="eyebrow">
-                      Visual Measure Comparison · m.
-                      {Math.max(1, activeConflict.measure - 1)}–
-                      {activeConflict.measure + 1} (conflict in m.
-                      {activeConflict.measure})
-                    </div>
-                    <div className="grid grid-cols-1 gap-3 xl:grid-cols-2">
-                      <div className="space-y-1.5">
-                        <div className="rounded-md border border-[var(--del)]/30 bg-[var(--del-bg)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--del)]">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="eyebrow">
+                        Visual Measure Range · m.
+                        {Math.max(1, activeConflictRange.from - 1)}–
+                        {activeConflictRange.to + 1} (conflicts in{" "}
+                        {activeConflictRange.from === activeConflictRange.to
+                          ? `m.${activeConflictRange.from}`
+                          : `m.${activeConflictRange.from}–${activeConflictRange.to}`}
+                        )
+                      </div>
+                      <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 font-mono text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setConflictSide("ours")}
+                          className={`rounded-md px-3 py-1 font-semibold transition ${
+                            conflictSide === "ours"
+                              ? "bg-[var(--del-bg)] text-[var(--del)] shadow-sm ring-1 ring-[var(--del)]/35"
+                              : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                          }`}
+                        >
                           Ours ({pr.target ?? "target"})
-                        </div>
-                        <ScoreSheetViewer
-                          projectId={projectId}
-                          sha256={targetXml.sha256}
-                          path={targetXml.path}
-                          highlightMeasures={conflictHighlightSet}
-                          highlightTone="conflict"
-                          fromMeasure={Math.max(1, activeConflict.measure - 1)}
-                          toMeasure={activeConflict.measure + 1}
-                          compact
-                        />
-                      </div>
-                      <div className="space-y-1.5">
-                        <div className="rounded-md border border-[var(--add)]/30 bg-[var(--add-bg)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--add)]">
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConflictSide("theirs")}
+                          className={`rounded-md px-3 py-1 font-semibold transition ${
+                            conflictSide === "theirs"
+                              ? "bg-[var(--add-bg)] text-[var(--add)] shadow-sm ring-1 ring-[var(--add)]/35"
+                              : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                          }`}
+                        >
                           Theirs ({pr.source ?? "source"})
-                        </div>
-                        <ScoreSheetViewer
-                          projectId={projectId}
-                          sha256={headXml.sha256}
-                          path={headXml.path}
-                          highlightMeasures={conflictHighlightSet}
-                          highlightTone="conflict"
-                          fromMeasure={Math.max(1, activeConflict.measure - 1)}
-                          toMeasure={activeConflict.measure + 1}
-                          compact
-                        />
+                        </button>
                       </div>
                     </div>
+                    <ScoreSheetViewer
+                      projectId={projectId}
+                      sha256={
+                        conflictSide === "ours" ? targetXml.sha256 : headXml.sha256
+                      }
+                      path={
+                        conflictSide === "ours" ? targetXml.path : headXml.path
+                      }
+                      highlightMeasures={activeConflictRange.measures}
+                      highlightTone="conflict"
+                      fromMeasure={Math.max(1, activeConflictRange.from - 1)}
+                      toMeasure={activeConflictRange.to + 1}
+                    />
                   </div>
                 )}
 
@@ -901,25 +962,28 @@ export default function PullRequestDetail({
               </h2>
             </div>
 
-            {canSplitPreview && (
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setDiffMode("list")}
-                  className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
-                    diffMode === "list"
-                      ? "border-secondary bg-[var(--accent-soft)] text-secondary"
-                      : "border-[var(--line)] bg-white"
-                  }`}
-                >
-                  Changes list
-                </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setDiffMode("list")}
+                className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
+                  diffMode === "list"
+                    ? "border-secondary bg-[var(--accent-soft)] text-secondary"
+                    : "border-[var(--line)] bg-white"
+                }`}
+              >
+                Changes by range
+              </button>
+              {canSplitPreview && (
                 <button
                   type="button"
                   onClick={() => {
                     setDiffMode("split");
-                    if (focusedMeasure === "all" && changedMeasures.length > 0) {
-                      setFocusedMeasure(changedMeasures[0]);
+                    if (
+                      focusedRangeId === "all" &&
+                      measureRangesOnly.length > 0
+                    ) {
+                      setFocusedRangeId(measureRangesOnly[0].id);
                     }
                   }}
                   className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
@@ -928,10 +992,21 @@ export default function PullRequestDetail({
                       : "border-[var(--line)] bg-white"
                   }`}
                 >
-                  Split score preview
+                  Score preview
                 </button>
-              </div>
-            )}
+              )}
+              <button
+                type="button"
+                onClick={() => setDiffMode("text")}
+                className={`rounded-md border px-3 py-1.5 text-xs font-medium ${
+                  diffMode === "text"
+                    ? "border-secondary bg-[var(--accent-soft)] text-secondary"
+                    : "border-[var(--line)] bg-white"
+                }`}
+              >
+                Text diff
+              </button>
+            </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-xs">
@@ -984,32 +1059,53 @@ export default function PullRequestDetail({
             ))}
           </div>
 
-          {diffMode === "split" && baseXml && headXml ? (
+          {diffMode === "text" ? (
+            <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
+              <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 font-mono text-xs">
+                <span className="font-semibold text-[var(--ink)]">
+                  Unified Musical Diff · Plain Text
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void navigator.clipboard.writeText(diffTextOutput);
+                    onToast("Copied diff text.");
+                  }}
+                  className="rounded border border-[var(--line)] bg-white px-2.5 py-0.5 text-[11px] hover:border-secondary"
+                >
+                  Copy
+                </button>
+              </div>
+              <pre className="max-h-[32rem] overflow-auto p-4 font-mono text-xs leading-relaxed text-[var(--ink)]">
+                {diffTextOutput}
+              </pre>
+            </div>
+          ) : diffMode === "split" && baseXml && headXml ? (
             <div className="space-y-3">
-              {changedMeasures.length > 0 && (
+              {measureRangesOnly.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-4 py-2.5 text-xs">
                   <span className="mr-1 font-mono text-[11px] font-semibold uppercase text-[var(--ink-2)]">
-                    Changed bars:
+                    Changed ranges:
                   </span>
-                  {changedMeasures.map((m) => (
+                  {measureRangesOnly.map((r) => (
                     <button
-                      key={m}
+                      key={r.id}
                       type="button"
-                      onClick={() => setFocusedMeasure(m)}
+                      onClick={() => setFocusedRangeId(r.id)}
                       className={`rounded px-2 py-0.5 font-mono text-[11px] transition ${
-                        focusedMeasure === m
+                        focusedRangeId === r.id
                           ? "bg-secondary font-semibold text-white"
                           : "border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink)] hover:border-secondary"
                       }`}
                     >
-                      m.{m}
+                      {r.shortLabel}
                     </button>
                   ))}
                   <button
                     type="button"
-                    onClick={() => setFocusedMeasure("all")}
+                    onClick={() => setFocusedRangeId("all")}
                     className={`ml-auto rounded px-2.5 py-0.5 font-mono text-[11px] transition ${
-                      focusedMeasure === "all"
+                      focusedRangeId === "all"
                         ? "bg-secondary font-semibold text-white"
                         : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-secondary"
                     }`}
@@ -1019,56 +1115,58 @@ export default function PullRequestDetail({
                 </div>
               )}
 
-              <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
-                <div className="space-y-2">
-                  <div className="rounded-lg border border-[var(--del)]/30 bg-[var(--del-bg)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--del)]">
-                    − Base ({changes.baseHash?.slice(0, 7)})
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2">
+                  <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 font-mono text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setDiffSide("base")}
+                      className={`rounded-md px-3 py-1.5 font-semibold transition ${
+                        diffSide === "base"
+                          ? "bg-[var(--del-bg)] text-[var(--del)] shadow-sm ring-1 ring-[var(--del)]/35"
+                          : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                      }`}
+                    >
+                      − Base ({changes.baseHash?.slice(0, 7)})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setDiffSide("head")}
+                      className={`rounded-md px-3 py-1.5 font-semibold transition ${
+                        diffSide === "head"
+                          ? "bg-[var(--add-bg)] text-[var(--add)] shadow-sm ring-1 ring-[var(--add)]/35"
+                          : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                      }`}
+                    >
+                      + Source ({changes.headHash?.slice(0, 7)})
+                    </button>
                   </div>
-                  <ScoreSheetViewer
-                    projectId={projectId}
-                    sha256={baseXml.sha256}
-                    path={baseXml.path}
-                    highlightMeasures={changedMeasureSet}
-                    highlightTone="removed"
-                    fromMeasure={
-                      activeDiffMeasure !== null
-                        ? Math.max(1, activeDiffMeasure - 1)
-                        : undefined
-                    }
-                    toMeasure={
-                      activeDiffMeasure !== null
-                        ? activeDiffMeasure + 1
-                        : undefined
-                    }
-                    compact
-                  />
+                  <span className="font-mono text-[11px] text-[var(--ink-3)]">
+                    {diffSide === "base"
+                      ? "Viewing base score (changed measures highlighted in red)"
+                      : "Viewing source score (changed measures highlighted in green)"}
+                  </span>
                 </div>
-                <div className="space-y-2">
-                  <div className="rounded-lg border border-[var(--add)]/30 bg-[var(--add-bg)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--add)]">
-                    + Source ({changes.headHash?.slice(0, 7)})
-                  </div>
-                  <ScoreSheetViewer
-                    projectId={projectId}
-                    sha256={headXml.sha256}
-                    path={headXml.path}
-                    highlightMeasures={changedMeasureSet}
-                    highlightTone="added"
-                    fromMeasure={
-                      activeDiffMeasure !== null
-                        ? Math.max(1, activeDiffMeasure - 1)
-                        : undefined
-                    }
-                    toMeasure={
-                      activeDiffMeasure !== null
-                        ? activeDiffMeasure + 1
-                        : undefined
-                    }
-                    compact
-                  />
-                </div>
+                <ScoreSheetViewer
+                  projectId={projectId}
+                  sha256={diffSide === "base" ? baseXml.sha256 : headXml.sha256}
+                  path={diffSide === "base" ? baseXml.path : headXml.path}
+                  highlightMeasures={changedMeasureSet}
+                  highlightTone={diffSide === "base" ? "removed" : "added"}
+                  fromMeasure={
+                    activeRange?.from !== null && activeRange?.from !== undefined
+                      ? Math.max(1, activeRange.from - 1)
+                      : undefined
+                  }
+                  toMeasure={
+                    activeRange?.to !== null && activeRange?.to !== undefined
+                      ? activeRange.to + 1
+                      : undefined
+                  }
+                />
               </div>
             </div>
-          ) : groupedChanges.length === 0 ? (
+          ) : changedRanges.length === 0 ? (
             <div className="rounded-xl border border-[var(--line)] bg-white p-6 text-sm text-[var(--ink-2)]">
               {changes.score.basis === "unavailable"
                 ? "Structural musical diff is unavailable for this pair (for example, missing MusicXML or unreachable diff engine)."
@@ -1078,28 +1176,25 @@ export default function PullRequestDetail({
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
               <aside className="rounded-xl border border-[var(--line)] bg-white lg:sticky lg:top-20 lg:self-start">
                 <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-2.5 text-xs font-semibold">
-                  <span>Changed Locations</span>
+                  <span>Changed Ranges</span>
                   <span className="font-mono text-[var(--ink-3)]">
-                    {groupedChanges.length}
+                    {changedRanges.length}
                   </span>
                 </div>
                 <ul className="max-h-96 divide-y divide-[var(--line-2)] overflow-y-auto text-xs">
-                  {groupedChanges.map(([label, items]) => {
-                    const mNum = items[0]?.measure
-                      ? Number.parseInt(items[0].measure, 10)
-                      : Number.NaN;
-                    const canJump = canSplitPreview && Number.isFinite(mNum) && mNum > 0;
+                  {changedRanges.map((group) => {
+                    const canJump = canSplitPreview && group.from !== null;
                     return (
-                      <li key={label} className="px-4 py-2">
+                      <li key={group.id} className="px-4 py-2">
                         <div className="flex items-center justify-between gap-2">
                           <div className="font-semibold text-[var(--ink)]">
-                            {label}
+                            {group.label}
                           </div>
                           {canJump && (
                             <button
                               type="button"
                               onClick={() => {
-                                setFocusedMeasure(mNum);
+                                setFocusedRangeId(group.id);
                                 setDiffMode("split");
                               }}
                               className="shrink-0 font-mono text-[10px] text-secondary hover:underline"
@@ -1108,8 +1203,12 @@ export default function PullRequestDetail({
                             </button>
                           )}
                         </div>
-                        <div className="font-mono text-[10px] text-[var(--ink-3)]">
-                          {items.length} change{items.length === 1 ? "" : "s"}
+                        <div className="mt-0.5 truncate font-mono text-[10px] text-[var(--ink-3)]">
+                          {group.changes.length} change
+                          {group.changes.length === 1 ? "" : "s"}
+                          {group.parts.length > 0
+                            ? ` · ${group.parts.slice(0, 2).join(", ")}${group.parts.length > 2 ? ` +${group.parts.length - 2}` : ""}`
+                            : ""}
                         </div>
                       </li>
                     );
@@ -1118,19 +1217,29 @@ export default function PullRequestDetail({
               </aside>
 
               <div className="space-y-3">
-                {groupedChanges.map(([label, items]) => (
+                {changedRanges.map((group) => (
                   <div
-                    key={label}
+                    key={group.id}
                     className="overflow-hidden rounded-xl border border-[var(--line)] bg-white"
                   >
-                    <div className="bg-[var(--accent-soft)] px-4 py-2 font-mono text-xs font-semibold text-secondary">
-                      @@ {label} @@
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--accent-soft)] px-4 py-2 font-mono text-xs font-semibold text-secondary">
+                      <span>@@ {group.label} @@</span>
+                      <span className="text-[11px] font-normal text-[var(--ink-2)]">
+                        {group.parts.join(", ")}
+                      </span>
                     </div>
                     <div className="divide-y divide-[var(--line-2)]">
-                      {items.map((ch, idx) => (
+                      {group.changes.map((ch, idx) => (
                         <div key={idx} className="text-xs">
-                          <div className="flex items-center justify-between bg-[var(--surface-2)] px-4 py-1.5 font-mono text-[11px] text-[var(--ink-2)]">
-                            <span>{ch.kind}</span>
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-2)] px-4 py-1.5 font-mono text-[11px] text-[var(--ink-2)]">
+                            <span>
+                              {ch.measure ? `m.${ch.measure} · ` : ""}
+                              {ch.partName ??
+                                (ch.staff && ch.staff > 0
+                                  ? `Staff ${ch.staff}`
+                                  : "All")}{" "}
+                              · <strong className="text-[var(--ink)]">{ch.kind}</strong>
+                            </span>
                             {ch.beat && <span>beat {ch.beat}</span>}
                           </div>
                           {ch.before && (
