@@ -279,14 +279,22 @@ export default function ScoreSheetViewer({
     return Math.max(2, barsPerRow * targetRowsPerPage);
   }, [containerWidth, zoom, targetRowsPerPage]);
 
+  // Contiguous variable-length page ranges for Auto mode: each page starts at prev.to + 1.
   const fitKey = `${projectId}:${sha256}:${containerWidth}:${zoom}:${targetRowsPerPage}`;
-  const [measuredFit, setMeasuredFit] = useState<{ key: string; bars: number } | null>(null);
-  const autoPageSize =
-    measuredFit && measuredFit.key === fitKey
-      ? Math.min(estimatedAutoPageSize, measuredFit.bars)
-      : estimatedAutoPageSize;
+  const [autoRangesState, setAutoRangesState] = useState<{
+    key: string;
+    ranges: Array<{ from: number; to: number }>;
+  }>({ key: "", ranges: [] });
+  const autoRanges = useMemo(
+    () => (autoRangesState.key === fitKey ? autoRangesState.ranges : []),
+    [autoRangesState, fitKey],
+  );
+  const autoRangesRef = useRef<Array<{ from: number; to: number }>>([]);
+  useEffect(() => {
+    autoRangesRef.current = autoRanges;
+  }, [autoRanges]);
 
-  const pageSize = pageSizeMode === "auto" ? autoPageSize : pageSizeMode;
+  const pageSize = pageSizeMode === "auto" ? estimatedAutoPageSize : pageSizeMode;
   const pageKey = `${projectId}:${sha256}:${pageSizeMode}`;
   const [pageState, setPageState] = useState({ key: pageKey, num: 1 });
   const page = pageState.key === pageKey ? pageState.num : 1;
@@ -294,25 +302,52 @@ export default function ScoreSheetViewer({
 
   const isExternallyBounded = fromMeasure !== undefined || toMeasure !== undefined;
   const totalMeasures = meta?.measures ?? 0;
+  const currentAutoRange =
+    pageSizeMode === "auto" ? autoRanges[page - 1] ?? null : null;
+
   const totalPages =
-    !isExternallyBounded && pageSize > 0 && totalMeasures > 0
-      ? Math.max(1, Math.ceil(totalMeasures / pageSize))
-      : 1;
+    isExternallyBounded || pageSizeMode === 0
+      ? 1
+      : pageSizeMode === "auto"
+        ? Math.max(
+            autoRanges.length,
+            autoRanges.length > 0 &&
+              autoRanges[autoRanges.length - 1].to < totalMeasures
+              ? autoRanges.length + 1
+              : 1,
+          )
+        : totalMeasures > 0
+          ? Math.max(1, Math.ceil(totalMeasures / pageSizeMode))
+          : 1;
   const safePage = Math.min(page, totalPages);
+
   const effectiveFrom = isExternallyBounded
     ? fromMeasure
-    : pageSize > 0
-      ? (safePage - 1) * pageSize + 1
-      : undefined;
+    : pageSizeMode === 0
+      ? undefined
+      : pageSizeMode === "auto"
+        ? currentAutoRange
+          ? currentAutoRange.from
+          : safePage > 1 && autoRanges[safePage - 2]
+            ? autoRanges[safePage - 2].to + 1
+            : 1
+        : (safePage - 1) * pageSizeMode + 1;
+
   const effectiveTo = isExternallyBounded
     ? toMeasure
-    : pageSize > 0
-      ? Math.min(totalMeasures > 0 ? totalMeasures : safePage * pageSize, safePage * pageSize)
-      : undefined;
+    : pageSizeMode === 0
+      ? undefined
+      : pageSizeMode === "auto"
+        ? currentAutoRange?.to
+        : Math.min(
+            totalMeasures > 0 ? totalMeasures : safePage * pageSizeMode,
+            safePage * pageSizeMode,
+          );
 
   // Keep latest pagination state in a ref so continuous playback can flip pages without stopping audio.
   const pagingRef = useRef({
     isExternallyBounded,
+    pageSizeMode,
     pageSize,
     totalPages,
     safePage,
@@ -321,12 +356,13 @@ export default function ScoreSheetViewer({
   useEffect(() => {
     pagingRef.current = {
       isExternallyBounded,
+      pageSizeMode,
       pageSize,
       totalPages,
       safePage,
       pageKey,
     };
-  }, [isExternallyBounded, pageSize, totalPages, safePage, pageKey]);
+  }, [isExternallyBounded, pageSizeMode, pageSize, totalPages, safePage, pageKey]);
 
   useEffect(() => {
     const player = new ScorePlayer(({ state, currentMeasure, progress }) => {
@@ -342,12 +378,28 @@ export default function ScoreSheetViewer({
         state === "playing" &&
         currentMeasure !== null &&
         !pg.isExternallyBounded &&
-        pg.pageSize > 0
+        pg.pageSizeMode !== 0
       ) {
-        const neededPage = Math.min(
-          pg.totalPages,
-          Math.max(1, Math.floor((currentMeasure - 1) / pg.pageSize) + 1),
-        );
+        let neededPage = pg.safePage;
+        if (pg.pageSizeMode === "auto") {
+          const ranges = autoRangesRef.current;
+          const idx = ranges.findIndex(
+            (r) => currentMeasure >= r.from && currentMeasure <= r.to,
+          );
+          if (idx !== -1) {
+            neededPage = idx + 1;
+          } else if (
+            ranges.length > 0 &&
+            currentMeasure > ranges[ranges.length - 1].to
+          ) {
+            neededPage = ranges.length + 1;
+          }
+        } else if (pg.pageSize > 0) {
+          neededPage = Math.min(
+            pg.totalPages,
+            Math.max(1, Math.floor((currentMeasure - 1) / pg.pageSize) + 1),
+          );
+        }
         if (neededPage !== pg.safePage) {
           setPageState({ key: pg.pageKey, num: neededPage });
         }
@@ -382,12 +434,13 @@ export default function ScoreSheetViewer({
   useEffect(() => {
     let cancelled = false;
     const scratch = scratchRef.current;
+    const cache = pageCacheRef.current;
     if (!scratch) return;
 
     let instance: OpenSheetMusicDisplay | null = null;
     setRendering(true);
     setError("");
-    pageCacheRef.current.clear();
+    cache.clear();
     playerRef.current?.stop();
 
     (async () => {
@@ -448,7 +501,7 @@ export default function ScoreSheetViewer({
     return () => {
       cancelled = true;
       osmdRef.current = null;
-      pageCacheRef.current.clear();
+      cache.clear();
       if (instance) {
         try {
           instance.destroy();
@@ -495,8 +548,7 @@ export default function ScoreSheetViewer({
       const svgs = Array.from(scratch.querySelectorAll("svg")).map(
         (svg) => svg.cloneNode(true) as SVGElement,
       );
-      // Cap cache size to 24 pages so memory stays tiny on huge scores.
-      if (pageCacheRef.current.size > 24) {
+      if (pageCacheRef.current.size > 32) {
         const oldest = pageCacheRef.current.keys().next().value;
         if (oldest) pageCacheRef.current.delete(oldest);
       }
@@ -504,25 +556,76 @@ export default function ScoreSheetViewer({
       return svgs;
     };
 
-    const currentKey = makeKey(effectiveFrom, effectiveTo);
-    const wasCached = pageCacheRef.current.has(currentKey);
-    const svgs = renderRangeToSvgs(effectiveFrom, effectiveTo);
+    // Measure & cache an exact-fit Auto page starting at `startFrom` without spilling past targetRowsPerPage.
+    const resolveAutoPage = (
+      startFrom: number,
+    ): { from: number; to: number; svgs: SVGElement[] } => {
+      const maxCandSpan = Math.max(estimatedAutoPageSize + 4, targetRowsPerPage * 8);
+      const candTo = Math.min(totalMeasures, startFrom + maxCandSpan - 1);
 
-    // Self-correcting Auto fit check on uncached renders so bars never spill into an extra system.
-    if (!wasCached && pageSizeMode === "auto" && !isExternallyBounded) {
+      instance.setOptions({
+        drawTitle: !compact && startFrom <= 1,
+        drawSubtitle: !compact && startFrom <= 1,
+        drawComposer: !compact && startFrom <= 1,
+        drawFromMeasureNumber: startFrom,
+        drawUpToMeasureNumber: candTo,
+      });
+      instance.Zoom = zoom / 100;
+      instance.render();
+
       const allSystems = (instance.GraphicSheet?.MusicPages ?? []).flatMap(
         (p) => p.MusicSystems ?? [],
       );
+      let actualTo = candTo;
       if (allSystems.length > targetRowsPerPage) {
         const fitBars = allSystems
           .slice(0, targetRowsPerPage)
           .reduce((sum, sys) => sum + (sys.GraphicalMeasures?.length ?? 0), 0);
-        if (fitBars > 0 && fitBars < pageSize) {
-          pageCacheRef.current.delete(currentKey);
-          setMeasuredFit({ key: fitKey, bars: fitBars });
-          return;
-        }
+        actualTo = Math.min(totalMeasures, startFrom + Math.max(1, fitBars) - 1);
       }
+
+      if (actualTo !== candTo) {
+        const svgs = renderRangeToSvgs(startFrom, actualTo);
+        return { from: startFrom, to: actualTo, svgs };
+      }
+
+      const key = makeKey(startFrom, actualTo);
+      applyMeasureOverlays(
+        instance,
+        scratch,
+        highlightSet,
+        highlightTone,
+        selectedMeasure,
+      );
+      const svgs = Array.from(scratch.querySelectorAll("svg")).map(
+        (svg) => svg.cloneNode(true) as SVGElement,
+      );
+      pageCacheRef.current.set(key, svgs);
+      return { from: startFrom, to: actualTo, svgs };
+    };
+
+    let svgs: SVGElement[];
+    let activeTo = effectiveTo;
+    if (pageSizeMode === "auto" && !isExternallyBounded && totalMeasures > 0) {
+      const existing = autoRangesRef.current[safePage - 1];
+      if (existing) {
+        svgs = renderRangeToSvgs(existing.from, existing.to);
+        activeTo = existing.to;
+      } else {
+        const startFrom =
+          safePage > 1 && autoRangesRef.current[safePage - 2]
+            ? autoRangesRef.current[safePage - 2].to + 1
+            : 1;
+        const resolved = resolveAutoPage(startFrom);
+        svgs = resolved.svgs;
+        activeTo = resolved.to;
+        const nextRanges = [...autoRangesRef.current];
+        nextRanges[safePage - 1] = { from: resolved.from, to: resolved.to };
+        autoRangesRef.current = nextRanges;
+        setAutoRangesState({ key: fitKey, ranges: nextRanges });
+      }
+    } else {
+      svgs = renderRangeToSvgs(effectiveFrom, effectiveTo);
     }
 
     display.innerHTML = "";
@@ -533,11 +636,51 @@ export default function ScoreSheetViewer({
     setRendering(false);
 
     // Prerender the next 2 pages in the background so page turns during playback are instant.
-    if (isExternallyBounded || pageSize <= 0 || safePage >= totalPages) return;
+    if (isExternallyBounded || pageSizeMode === 0) return;
     let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    if (pageSizeMode === "auto") {
+      let step = 0;
+      const preloadAuto = () => {
+        if (cancelled || step >= 2) return;
+        const targetIdx = safePage + step; // 0-based index for safePage+1, safePage+2
+        step += 1;
+        const prevRange = autoRangesRef.current[targetIdx - 1];
+        if (!prevRange || prevRange.to >= totalMeasures) return;
+        const existingNext = autoRangesRef.current[targetIdx];
+        if (existingNext && pageCacheRef.current.has(makeKey(existingNext.from, existingNext.to))) {
+          preloadAuto();
+          return;
+        }
+        timer = setTimeout(() => {
+          if (cancelled || osmdRef.current !== instance) return;
+          try {
+            if (existingNext) {
+              renderRangeToSvgs(existingNext.from, existingNext.to);
+            } else {
+              const resolved = resolveAutoPage(prevRange.to + 1);
+              const nextRanges = [...autoRangesRef.current];
+              nextRanges[targetIdx] = { from: resolved.from, to: resolved.to };
+              autoRangesRef.current = nextRanges;
+              setAutoRangesState({ key: fitKey, ranges: nextRanges });
+            }
+          } catch {
+            // ignore background prerender errors
+          }
+          preloadAuto();
+        }, 120);
+      };
+      if (activeTo !== undefined && activeTo < totalMeasures) preloadAuto();
+      return () => {
+        cancelled = true;
+        if (timer) clearTimeout(timer);
+      };
+    }
+
+    if (safePage >= totalPages) return;
     const pagesToPreload = [safePage + 1, safePage + 2].filter((p) => p <= totalPages);
     let idx = 0;
-    let timer: ReturnType<typeof setTimeout> | null = null;
 
     const scheduleNext = () => {
       if (cancelled || idx >= pagesToPreload.length) return;
@@ -579,6 +722,7 @@ export default function ScoreSheetViewer({
     pageSizeMode,
     isExternallyBounded,
     targetRowsPerPage,
+    estimatedAutoPageSize,
     pageSize,
     safePage,
     totalPages,
@@ -594,7 +738,12 @@ export default function ScoreSheetViewer({
         : null;
 
   const showPagination =
-    !isExternallyBounded && totalMeasures > Math.min(8, autoPageSize);
+    !isExternallyBounded && totalMeasures > Math.min(8, estimatedAutoPageSize);
+  const canGoNext =
+    pageSizeMode !== 0 &&
+    (pageSizeMode === "auto"
+      ? effectiveTo !== undefined && effectiveTo < totalMeasures
+      : safePage < totalPages);
 
   return (
     <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
@@ -701,14 +850,16 @@ export default function ScoreSheetViewer({
               ← Prev
             </button>
             <span className="px-1">
-              {pageSize === 0
+              {pageSizeMode === 0
                 ? `All ${totalMeasures} bars`
-                : `Page ${safePage} / ${totalPages} (m.${effectiveFrom}–${effectiveTo})`}
+                : pageSizeMode === "auto"
+                  ? `Page ${safePage}${effectiveFrom && effectiveTo ? ` (m.${effectiveFrom}–${effectiveTo} of ${totalMeasures})` : ""}`
+                  : `Page ${safePage} / ${totalPages} (m.${effectiveFrom}–${effectiveTo})`}
             </span>
             <button
               type="button"
-              disabled={safePage >= totalPages || pageSize === 0}
-              onClick={() => setPage(Math.min(totalPages, safePage + 1))}
+              disabled={!canGoNext}
+              onClick={() => setPage(safePage + 1)}
               className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 hover:border-secondary disabled:opacity-40"
             >
               Next →
@@ -728,7 +879,7 @@ export default function ScoreSheetViewer({
                 }`}
               >
                 {mode === "auto"
-                  ? `Auto (${autoPageSize})`
+                  ? "Auto"
                   : mode === 0
                     ? "All"
                     : mode}
