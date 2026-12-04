@@ -444,9 +444,16 @@ export default function PullRequestDetail({
 
   if (loading) {
     return (
-      <div className="space-y-4">
-        <div className="h-14 w-80 animate-pulse rounded-lg bg-white" />
-        <div className="h-80 animate-pulse rounded-xl border border-[var(--line)] bg-white" />
+      <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[var(--line)] bg-white py-20 text-center">
+        <span className="inline-block h-7 w-7 animate-spin rounded-full border-[3px] border-secondary border-t-transparent" />
+        <div>
+          <div className="text-sm font-semibold text-[var(--ink)]">
+            Loading pull request &amp; computing musical diff...
+          </div>
+          <div className="mt-0.5 font-mono text-xs text-[var(--ink-3)]">
+            Large multi-part scores may take several seconds
+          </div>
+        </div>
       </div>
     );
   }

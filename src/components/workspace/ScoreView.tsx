@@ -322,7 +322,17 @@ export default function ScoreView({
 
           {viewMode === "diff" && parentHash ? (
             diffLoading ? (
-              <div className="h-72 animate-pulse rounded-xl border border-[var(--line)] bg-white" />
+              <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[var(--line)] bg-white py-16 text-center">
+                <span className="inline-block h-7 w-7 animate-spin rounded-full border-[3px] border-secondary border-t-transparent" />
+                <div>
+                  <div className="text-sm font-semibold text-[var(--ink)]">
+                    Computing musical diff...
+                  </div>
+                  <div className="mt-0.5 font-mono text-xs text-[var(--ink-3)]">
+                    Comparing score notation and metadata with musicdiff
+                  </div>
+                </div>
+              </div>
             ) : diffError || !diffData ? (
               <div className="rounded-xl border border-[var(--del)]/30 bg-[var(--del-bg)] p-5 text-sm text-[var(--del)]">
                 {diffError || "Could not load diff."}
