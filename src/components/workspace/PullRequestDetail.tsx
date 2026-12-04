@@ -191,6 +191,7 @@ export default function PullRequestDetail({
   const loading = loadedKey !== fetchKey;
 
   const [diffMode, setDiffMode] = useState<"list" | "split">("list");
+  const [showMeasureOps, setShowMeasureOps] = useState(false);
   const [focusedMeasure, setFocusedMeasure] = useState<number | "all">("all");
   const [merging, setMerging] = useState(false);
   const [mergeError, setMergeError] = useState("");
@@ -384,14 +385,33 @@ export default function PullRequestDetail({
     }
   }
 
+  const { visibleChanges, hiddenMeasureOps } = useMemo(() => {
+    const raw = changes?.score.changes ?? [];
+    const seen = new Set<string>();
+    const deduped: ScoreChange[] = [];
+    for (const ch of raw) {
+      const k = `${ch.measure}|${ch.staff}|${ch.beat}|${ch.kind}|${ch.before}|${ch.after}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        deduped.push(ch);
+      }
+    }
+    const nonMeasure = deduped.filter((c) => c.kind.toLowerCase() !== "measure");
+    const measureCount = deduped.length - nonMeasure.length;
+    if (!showMeasureOps && nonMeasure.length > 0) {
+      return { visibleChanges: nonMeasure, hiddenMeasureOps: measureCount };
+    }
+    return { visibleChanges: deduped, hiddenMeasureOps: 0 };
+  }, [changes, showMeasureOps]);
+
   const changedMeasures = useMemo(() => {
     const nums = new Set<number>();
-    for (const ch of changes?.score.changes ?? []) {
+    for (const ch of visibleChanges) {
       const parsed = ch.measure ? Number.parseInt(ch.measure, 10) : Number.NaN;
       if (Number.isFinite(parsed) && parsed > 0) nums.add(parsed);
     }
     return Array.from(nums).sort((a, b) => a - b);
-  }, [changes]);
+  }, [visibleChanges]);
 
   const changedMeasureSet = useMemo(
     () => new Set(changedMeasures),
@@ -399,9 +419,8 @@ export default function PullRequestDetail({
   );
 
   const groupedChanges = useMemo(() => {
-    const list = changes?.score.changes ?? [];
     const groups = new Map<string, ScoreChange[]>();
-    for (const ch of list) {
+    for (const ch of visibleChanges) {
       const mLabel = ch.measure ? `Measure ${ch.measure}` : "Score-level";
       const sLabel =
         ch.partName ?? (ch.staff && ch.staff > 0 ? `Staff ${ch.staff}` : "All");
@@ -411,7 +430,7 @@ export default function PullRequestDetail({
       groups.set(key, arr);
     }
     return Array.from(groups.entries());
-  }, [changes]);
+  }, [visibleChanges]);
 
   const conflicts: PullConflict[] = pr?.conflicts ?? [];
   const activeConflict = conflicts[selectedConflictIdx] ?? null;
@@ -910,12 +929,23 @@ export default function PullRequestDetail({
 
           <div className="flex flex-wrap items-center gap-3 rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-xs">
             <span className="font-semibold">
-              {changes.score.changes.length} musical change
-              {changes.score.changes.length === 1 ? "" : "s"}
+              {visibleChanges.length} musical change
+              {visibleChanges.length === 1 ? "" : "s"}
             </span>
             <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)]">
               basis: {changes.score.basis}
             </span>
+            {(hiddenMeasureOps > 0 || showMeasureOps) && (
+              <button
+                type="button"
+                onClick={() => setShowMeasureOps((s) => !s)}
+                className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
+              >
+                {showMeasureOps
+                  ? "Hide measure-alignment ops"
+                  : `+ ${hiddenMeasureOps} measure-alignment ops hidden`}
+              </button>
+            )}
             {changes.score.truncated && (
               <span className="rounded bg-[var(--conf-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--conf)]">
                 truncated

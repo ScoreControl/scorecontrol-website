@@ -59,6 +59,7 @@ export default function ScoreView({
   const [parentCommit, setParentCommit] = useState<CommitDetail | null>(null);
   const [diffError, setDiffError] = useState("");
   const [diffDisplay, setDiffDisplay] = useState<"split" | "list">("split");
+  const [showMeasureOps, setShowMeasureOps] = useState(false);
   const [focusedMeasure, setFocusedMeasure] = useState<number | "all">("all");
   const loading = loadedKey !== fetchKey;
   const diffLoading = viewMode === "diff" && diffLoadedKey !== fetchKey;
@@ -117,7 +118,11 @@ export default function ScoreView({
         setDiffData(dRes);
         setParentCommit(pRes?.commit ?? null);
         setDiffError("");
-        const firstM = dRes.score.changes
+        const nonMeasure = dRes.score.changes.filter(
+          (c) => c.kind.toLowerCase() !== "measure",
+        );
+        const firstSource = nonMeasure.length > 0 ? nonMeasure : dRes.score.changes;
+        const firstM = firstSource
           .map((c) => (c.measure ? Number.parseInt(c.measure, 10) : Number.NaN))
           .find((n) => Number.isFinite(n) && n > 0);
         setFocusedMeasure(firstM ?? "all");
@@ -137,14 +142,33 @@ export default function ScoreView({
     };
   }, [viewMode, parentHash, projectId, commitHash, fetchKey, diffLoadedKey]);
 
+  const { visibleDiffChanges, hiddenMeasureOps } = useMemo(() => {
+    const raw = diffData?.score.changes ?? [];
+    const seen = new Set<string>();
+    const deduped: ScoreChange[] = [];
+    for (const ch of raw) {
+      const k = `${ch.measure}|${ch.staff}|${ch.beat}|${ch.kind}|${ch.before}|${ch.after}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        deduped.push(ch);
+      }
+    }
+    const nonMeasure = deduped.filter((c) => c.kind.toLowerCase() !== "measure");
+    const measureCount = deduped.length - nonMeasure.length;
+    if (!showMeasureOps && nonMeasure.length > 0) {
+      return { visibleDiffChanges: nonMeasure, hiddenMeasureOps: measureCount };
+    }
+    return { visibleDiffChanges: deduped, hiddenMeasureOps: 0 };
+  }, [diffData, showMeasureOps]);
+
   const changedMeasures = useMemo(() => {
     const nums = new Set<number>();
-    for (const ch of diffData?.score.changes ?? []) {
+    for (const ch of visibleDiffChanges) {
       const parsed = ch.measure ? Number.parseInt(ch.measure, 10) : Number.NaN;
       if (Number.isFinite(parsed) && parsed > 0) nums.add(parsed);
     }
     return Array.from(nums).sort((a, b) => a - b);
-  }, [diffData]);
+  }, [visibleDiffChanges]);
 
   const changedMeasureSet = useMemo(
     () => new Set(changedMeasures),
@@ -153,7 +177,7 @@ export default function ScoreView({
 
   const groupedDiffChanges = useMemo(() => {
     const groups = new Map<string, ScoreChange[]>();
-    for (const ch of diffData?.score.changes ?? []) {
+    for (const ch of visibleDiffChanges) {
       const mLabel = ch.measure ? `Measure ${ch.measure}` : "Score-level";
       const sLabel =
         ch.partName ?? (ch.staff && ch.staff > 0 ? `Staff ${ch.staff}` : "All");
@@ -163,7 +187,7 @@ export default function ScoreView({
       groups.set(key, arr);
     }
     return Array.from(groups.entries());
-  }, [diffData]);
+  }, [visibleDiffChanges]);
 
   if (loading) {
     return (
@@ -289,7 +313,7 @@ export default function ScoreView({
                         : "border-[var(--line)] bg-white"
                     }`}
                   >
-                    Changes list ({diffData.score.changes.length})
+                    Changes list ({visibleDiffChanges.length})
                   </button>
                 </div>
               )}
@@ -307,12 +331,23 @@ export default function ScoreView({
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[var(--line)] bg-white px-4 py-2.5 text-xs">
                   <span className="font-semibold">
-                    {diffData.score.changes.length} musical change
-                    {diffData.score.changes.length === 1 ? "" : "s"}
+                    {visibleDiffChanges.length} musical change
+                    {visibleDiffChanges.length === 1 ? "" : "s"}
                   </span>
                   <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)]">
                     basis: {diffData.score.basis}
                   </span>
+                  {(hiddenMeasureOps > 0 || showMeasureOps) && (
+                    <button
+                      type="button"
+                      onClick={() => setShowMeasureOps((s) => !s)}
+                      className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
+                    >
+                      {showMeasureOps
+                        ? "Hide measure-alignment ops"
+                        : `+ ${hiddenMeasureOps} measure-alignment ops hidden`}
+                    </button>
+                  )}
                   {diffData.files.added.map((f) => (
                     <span
                       key={`a-${f}`}

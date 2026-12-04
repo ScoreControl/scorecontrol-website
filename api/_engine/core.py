@@ -99,7 +99,15 @@ def parse_changes(text: str) -> list[dict[str, Any]]:
             current = {**location, "kind": kind, "before": None, "after": None}
             changes.append(current)
         current["before" if sign == "-" else "after"] = _clip(body)
-    return changes
+    # Deduplicate identical consecutive/repeated ops (e.g. duplicate beam ops on the same beat).
+    seen: set[tuple[Any, ...]] = set()
+    unique: list[dict[str, Any]] = []
+    for c in changes:
+        key = (c["measure"], c["staff"], c["beat"], c["kind"], c["before"], c["after"])
+        if key not in seen:
+            seen.add(key)
+            unique.append(c)
+    return unique
 
 
 def diff_files(before: Path, after: Path, before_native: Path | None = None, after_native: Path | None = None) -> dict[str, Any]:
