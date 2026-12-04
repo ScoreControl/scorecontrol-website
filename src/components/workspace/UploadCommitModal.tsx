@@ -42,35 +42,51 @@ export default function UploadCommitModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
+  function detectNativeFormat(file: File): "MSCZ" | "MSCX" {
+    return file.name.toLowerCase().endsWith(".mscx") ? "MSCX" : "MSCZ";
+  }
+
   function buildFormData(includeMessage: boolean): FormData {
-    if (!primaryFile) throw new Error("Select a primary MusicXML or MXL file.");
-    const ext = primaryFile.name.toLowerCase().endsWith(".mxl")
-      ? "MXL"
-      : "MUSICXML";
+    if (!primaryFile && !nativeFile) {
+      throw new Error("Select a MusicXML/MXL score or a native .mscz/.mscx file.");
+    }
     const files: Array<{
       field: string;
       path: string;
       format: string;
       role: string;
-    }> = [
-      {
+    }> = [];
+    const form = new FormData();
+
+    if (primaryFile) {
+      const ext = primaryFile.name.toLowerCase().endsWith(".mxl")
+        ? "MXL"
+        : "MUSICXML";
+      files.push({
         field: "f0",
         path: primaryFile.name,
         format: ext,
         role: "primary",
-      },
-    ];
-    const form = new FormData();
-    form.append("f0", primaryFile);
-
-    if (nativeFile) {
-      files.push({
-        field: "f1",
-        path: nativeFile.name,
-        format: "MSCZ",
-        role: "native",
       });
-      form.append("f1", nativeFile);
+      form.append("f0", primaryFile);
+
+      if (nativeFile) {
+        files.push({
+          field: "f1",
+          path: nativeFile.name,
+          format: detectNativeFormat(nativeFile),
+          role: "native",
+        });
+        form.append("f1", nativeFile);
+      }
+    } else if (nativeFile) {
+      files.push({
+        field: "f0",
+        path: nativeFile.name,
+        format: detectNativeFormat(nativeFile),
+        role: "primary",
+      });
+      form.append("f0", nativeFile);
     }
 
     const meta = includeMessage
@@ -96,8 +112,8 @@ export default function UploadCommitModal({
   }
 
   async function handleSuggest() {
-    if (!primaryFile) {
-      setError("Select a MusicXML or MXL file first.");
+    if (!primaryFile && !nativeFile) {
+      setError("Select a score file first.");
       return;
     }
     setSuggesting(true);
@@ -127,8 +143,8 @@ export default function UploadCommitModal({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     if (submitting) return;
-    if (!primaryFile) {
-      setError("Select a primary MusicXML or MXL file.");
+    if (!primaryFile && !nativeFile) {
+      setError("Select a MusicXML/MXL score or a native .mscz/.mscx file.");
       return;
     }
     if (!message.trim()) {
@@ -201,14 +217,19 @@ export default function UploadCommitModal({
               htmlFor="commit-primary"
               className="mb-1.5 block text-xs font-semibold"
             >
-              Primary Score (.musicxml or .mxl)
+              Score Preview File (.musicxml or .mxl){" "}
+              <span className="font-normal text-[var(--ink-3)]">
+                (recommended — enables browser sheet music &amp; diffs)
+              </span>
             </label>
             <input
               id="commit-primary"
               type="file"
               accept=".musicxml,.xml,.mxl"
-              required
-              onChange={(e) => setPrimaryFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                setPrimaryFile(e.target.files?.[0] ?? null);
+                setError("");
+              }}
               className="block w-full rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-secondary file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
             />
           </div>
@@ -218,16 +239,25 @@ export default function UploadCommitModal({
               htmlFor="commit-native"
               className="mb-1.5 block text-xs font-semibold"
             >
-              Native MuseScore File (.mscz){" "}
+              Native MuseScore File (.mscz or .mscx){" "}
               <span className="font-normal text-[var(--ink-3)]">
-                (optional — enables automatic 3-way merge)
+                (enables automatic 3-way merge &amp; audio/metadata diffs)
               </span>
             </label>
             <input
               id="commit-native"
               type="file"
-              accept=".mscz"
-              onChange={(e) => setNativeFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                if (f && !/\.(mscz|mscx)$/i.test(f.name)) {
+                  setNativeFile(null);
+                  setError("Native file must be a .mscz or .mscx file.");
+                  e.target.value = "";
+                  return;
+                }
+                setNativeFile(f);
+                setError("");
+              }}
               className="block w-full rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-[var(--ink-2)] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
             />
           </div>
@@ -240,7 +270,7 @@ export default function UploadCommitModal({
               <button
                 type="button"
                 onClick={handleSuggest}
-                disabled={suggesting || !primaryFile}
+                disabled={suggesting || (!primaryFile && !nativeFile)}
                 className="rounded-md border border-[var(--brass)]/40 bg-[var(--brass-soft)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--brass)] hover:brightness-95 disabled:opacity-50"
               >
                 {suggesting ? "Drafting..." : "✨ Suggest with AI"}
