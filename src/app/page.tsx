@@ -92,11 +92,11 @@ export default async function Home() {
 
       <section
         aria-labelledby="landing-title"
-        className="relative isolate flex min-h-[calc(100vh-5rem)] flex-col justify-between gap-12 overflow-hidden bg-[var(--bg)] px-[4%] pb-10 pt-16 sm:pb-12 md:pt-[8vh]"
+        className="relative isolate flex min-h-[calc(100vh-5rem)] flex-col overflow-hidden bg-[var(--bg)] px-[4%] pb-5 pt-6 sm:pb-6 sm:pt-8"
       >
         <InteractiveStaffBackground variant="hero" mode="fill" />
 
-        <div className="relative z-10 w-full">
+        <div className="relative z-10 flex w-full flex-1 flex-col justify-center py-8 sm:py-12">
           <h1 id="landing-title" className="hero-enter w-full">
             <span className="sr-only">
               ScoreControl — MuseScore 4 Version Control Plugin for Sheet Music
@@ -116,47 +116,70 @@ export default async function Home() {
           </p>
         </div>
 
-        <div className="hero-enter hero-enter-tagline relative z-10 mx-auto w-full max-w-6xl rounded-2xl border border-[var(--line)] bg-white/82 px-6 py-5 shadow-sm backdrop-blur-sm sm:px-8 sm:py-6">
-          <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
-            <div className="max-w-2xl">
-              <div className="eyebrow">
-                MuseScore Studio 4 Plugin · Version Control for Sheet Music
+        <div className="relative z-10 flex shrink-0 flex-col items-center gap-4">
+          <div className="hero-enter hero-enter-tagline mx-auto w-full max-w-6xl rounded-2xl border border-[var(--line)] bg-white/82 px-6 py-5 shadow-sm backdrop-blur-sm sm:px-8 sm:py-6">
+            <div className="flex flex-col gap-5 lg:flex-row lg:items-center lg:justify-between">
+              <div className="max-w-2xl">
+                <div className="eyebrow">
+                  MuseScore Studio 4 Plugin · Version Control for Sheet Music
+                </div>
+                <p
+                  className={`${heroFont.className} mt-1.5 text-2xl font-bold tracking-tight text-secondary sm:text-3xl`}
+                >
+                  Built for MuseScore 4 — save versions, compare bars, and
+                  combine arrangements without overwriting work.
+                </p>
+                <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-2)]">
+                  Install the free ScoreControl plugin inside MuseScore Studio 4
+                  to track every revision, explore alternate drafts, and review
+                  bar-by-bar diffs with playback in your browser.
+                </p>
               </div>
-              <p
-                className={`${heroFont.className} mt-1.5 text-2xl font-bold tracking-tight text-secondary sm:text-3xl`}
-              >
-                Built for MuseScore 4 — save versions, compare bars, and combine
-                arrangements without overwriting work.
-              </p>
-              <p className="mt-1.5 text-sm leading-relaxed text-[var(--ink-2)]">
-                Install the free ScoreControl plugin inside MuseScore Studio 4
-                to track every revision, explore alternate drafts, and review
-                bar-by-bar diffs with playback in your browser.
-              </p>
-            </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-3">
-              <a
-                href="/api/plugin/download"
-                download="ScoreControlPlugin.qml"
-                className="inline-flex items-center gap-2 rounded-lg bg-secondary px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-secondary/90"
-              >
-                ↓ Download MuseScore 4 Plugin
-              </a>
-              <Link
-                href="/signup"
-                className="rounded-lg border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-semibold text-secondary transition hover:border-primary"
-              >
-                Create Account
-              </Link>
-              <Link
-                href="/docs"
-                className="px-2 py-2 text-sm font-medium text-[var(--ink-2)] transition hover:text-secondary hover:underline"
-              >
-                Setup Guide →
-              </Link>
+              <div className="flex shrink-0 flex-wrap items-center gap-3">
+                <a
+                  href="/api/plugin/download"
+                  download="ScoreControlPlugin.qml"
+                  className="inline-flex items-center gap-2 rounded-lg bg-secondary px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-secondary/90"
+                >
+                  ↓ Download MuseScore 4 Plugin
+                </a>
+                <Link
+                  href="/signup"
+                  className="rounded-lg border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-semibold text-secondary transition hover:border-primary"
+                >
+                  Create Account
+                </Link>
+                <Link
+                  href="/docs"
+                  className="px-2 py-2 text-sm font-medium text-[var(--ink-2)] transition hover:text-secondary hover:underline"
+                >
+                  Setup Guide →
+                </Link>
+              </div>
             </div>
           </div>
+
+          <a
+            href="#workflow-heading"
+            aria-label="Scroll down to learn how ScoreControl works with MuseScore 4"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--line)] bg-white/90 text-secondary shadow-xs backdrop-blur-sm transition hover:border-primary hover:bg-white motion-safe:animate-bounce"
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 20 20"
+              fill="none"
+              className="h-4 w-4"
+            >
+              <path
+                d="M5 7.5L10 12.5L15 7.5"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+          </a>
         </div>
       </section>
 

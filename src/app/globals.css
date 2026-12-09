@@ -115,6 +115,10 @@ h3 {
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+
   .hero-enter {
     animation: hero-enter-rise 550ms ease-in-out both;
   }
