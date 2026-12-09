@@ -1,9 +1,24 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
+import SiteFooter from "../components/SiteFooter";
 import SiteLayout from "../components/SiteLayout";
 import { heroFont } from "../fonts";
 import EngravedDivider from "@/components/ui/EngravedDivider";
 import { getCurrentUser } from "@/lib/auth/user";
+
+export const metadata: Metadata = {
+  title: "About — MuseScore 4 Collaboration & Sheet Music Version Control",
+  description:
+    "Learn how ScoreControl brings bar-by-bar score comparison, automatic .mscz merging, and collaborative drafts to MuseScore Studio 4 composers and arrangers.",
+  alternates: { canonical: "/about" },
+  openGraph: {
+    title: "About ScoreControl — MuseScore 4 Version Control",
+    description:
+      "Compare sheet music bar by bar, combine independent MuseScore 4 edits automatically, and collaborate with arrangers without overwriting work.",
+    url: "/about",
+  },
+};
 
 type TeamMember = { name: string; role: string; lead?: boolean };
 type TeamGroup = { group: string; members: TeamMember[] };
@@ -358,6 +373,7 @@ export default async function AboutPage() {
           <EngravedDivider className="mt-12" />
         </div>
       </section>
+      <SiteFooter />
         </div>
       </div>
     </SiteLayout>

@@ -1,9 +1,24 @@
+import type { Metadata } from "next";
 import Link from "next/link";
 import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
+import SiteFooter from "../components/SiteFooter";
 import SiteLayout from "../components/SiteLayout";
 import { heroFont } from "../fonts";
 import EngravedDivider from "@/components/ui/EngravedDivider";
 import { getCurrentUser } from "@/lib/auth/user";
+
+export const metadata: Metadata = {
+  title: "MuseScore 4 Plugin Setup & User Guide",
+  description:
+    "Step-by-step guide to installing the ScoreControl MuseScore 4 plugin, saving score versions, comparing MusicXML and .mscz files bar by bar, and combining drafts.",
+  alternates: { canonical: "/docs" },
+  openGraph: {
+    title: "ScoreControl Guide — Install & Use the MuseScore 4 Plugin",
+    description:
+      "Install the ScoreControl plugin in MuseScore Studio 4, track score revisions, review bar-by-bar diffs with playback, and merge arrangements cleanly.",
+    url: "/docs",
+  },
+};
 
 export const PLUGIN_DOWNLOAD_URL = "/api/plugin/download";
 export const PLUGIN_REPO_URL =
@@ -431,6 +446,7 @@ export default async function DocsPage() {
           <EngravedDivider className="pt-2" />
         </div>
       </div>
+      <SiteFooter />
         </div>
       </div>
     </SiteLayout>

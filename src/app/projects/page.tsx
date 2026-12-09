@@ -1,7 +1,13 @@
+import type { Metadata } from "next";
 import InteractiveStaffBackground from "@/app/components/InteractiveStaffBackground";
 import SiteLayout from "@/app/components/SiteLayout";
 import ProjectsDashboard from "@/components/projects/ProjectsDashboard";
 import { getCurrentUser, requirePageUser } from "@/lib/auth/user";
+
+export const metadata: Metadata = {
+  title: "Your Score Projects",
+  robots: { index: false, follow: false },
+};
 
 export default async function ProjectsPage() {
   await requirePageUser("/projects");
