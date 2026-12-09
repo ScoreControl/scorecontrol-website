@@ -5,8 +5,7 @@ import { heroFont } from "../fonts";
 import EngravedDivider from "@/components/ui/EngravedDivider";
 import { getCurrentUser } from "@/lib/auth/user";
 
-export const PLUGIN_DOWNLOAD_URL =
-  "https://raw.githubusercontent.com/ScoreControl/musescore-plugin/main/ScoreControlPlugin.qml";
+export const PLUGIN_DOWNLOAD_URL = "/api/plugin/download";
 export const PLUGIN_REPO_URL =
   "https://github.com/ScoreControl/musescore-plugin";
 
@@ -57,8 +56,6 @@ export default async function DocsPage() {
               <a
                 href={PLUGIN_DOWNLOAD_URL}
                 download="ScoreControlPlugin.qml"
-                target="_blank"
-                rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-lg bg-secondary px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-secondary/90"
               >
                 ↓ Download MuseScore Plugin
@@ -167,14 +164,13 @@ export default async function DocsPage() {
               <a
                 href={PLUGIN_DOWNLOAD_URL}
                 download="ScoreControlPlugin.qml"
-                target="_blank"
-                rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-lg bg-secondary px-4 py-2 text-xs font-semibold text-white transition hover:bg-secondary/90"
               >
                 ↓ Download Plugin File
               </a>
               <span className="text-xs text-[var(--ink-3)]">
-                If your browser opens it as text, right-click → Save link as…
+                Downloads <code className="hash">ScoreControlPlugin.qml</code>{" "}
+                directly.
               </span>
             </div>
 

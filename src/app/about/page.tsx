@@ -224,10 +224,8 @@ export default async function AboutPage() {
                 </>
               )}
               <a
-                href="https://raw.githubusercontent.com/ScoreControl/musescore-plugin/main/ScoreControlPlugin.qml"
+                href="/api/plugin/download"
                 download="ScoreControlPlugin.qml"
-                target="_blank"
-                rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-secondary/30 bg-[var(--accent-soft)] px-4 py-2.5 text-sm font-semibold text-secondary transition hover:border-secondary"
               >
                 ↓ Download Plugin

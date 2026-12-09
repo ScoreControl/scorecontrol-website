@@ -182,10 +182,8 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
             className="h-9 w-56 rounded-md border border-[var(--line)] bg-white px-3 text-sm outline-none focus:border-primary"
           />
           <a
-            href="https://raw.githubusercontent.com/ScoreControl/musescore-plugin/main/ScoreControlPlugin.qml"
+            href="/api/plugin/download"
             download="ScoreControlPlugin.qml"
-            target="_blank"
-            rel="noopener noreferrer"
             className="inline-flex h-9 items-center gap-1.5 rounded-md border border-secondary/30 bg-[var(--accent-soft)] px-3 text-xs font-semibold text-secondary transition hover:border-secondary"
           >
             ↓ Download Plugin

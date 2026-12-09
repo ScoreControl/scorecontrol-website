@@ -5,8 +5,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { avatarInfo } from "@/lib/ui/format";
 
-const PLUGIN_DOWNLOAD_URL =
-  "https://raw.githubusercontent.com/ScoreControl/musescore-plugin/main/ScoreControlPlugin.qml";
+const PLUGIN_DOWNLOAD_URL = "/api/plugin/download";
 
 const navActionButtonClass =
   "whitespace-nowrap rounded-md border border-navbar-text/45 px-3.5 py-1.5 font-sans text-sm font-semibold text-white transition hover:border-white/70 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 disabled:opacity-60";
@@ -61,13 +60,12 @@ function NavItem({
     </>
   );
 
-  if (external) {
+  if (external || download) {
     return (
       <a
         href={href}
         download={download}
-        target="_blank"
-        rel="noopener noreferrer"
+        {...(external ? { target: "_blank", rel: "noopener noreferrer" } : {})}
         className={cls}
       >
         {content}
@@ -124,7 +122,6 @@ export default function NavbarUserMenu({ user }: { user?: NavUser | null }) {
         </NavItem>
         <NavItem
           href={PLUGIN_DOWNLOAD_URL}
-          external
           download="ScoreControlPlugin.qml"
         >
           Download Plugin
@@ -160,7 +157,6 @@ export default function NavbarUserMenu({ user }: { user?: NavUser | null }) {
       </NavItem>
       <NavItem
         href={PLUGIN_DOWNLOAD_URL}
-        external
         download="ScoreControlPlugin.qml"
       >
         <span className="hidden md:inline">Download </span>Plugin
