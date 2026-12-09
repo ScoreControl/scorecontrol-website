@@ -78,7 +78,7 @@ export default function SignupPage() {
         </h1>
 
         <p className="mt-3 text-center text-sm text-secondary">
-          Start your music version control journey today.
+          Start saving versions and collaborating on your scores today.
         </p>
 
         <div className="relative isolate mt-8 flex w-full justify-center py-6 sm:mt-10 sm:py-10">

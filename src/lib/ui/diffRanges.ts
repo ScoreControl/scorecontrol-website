@@ -1,4 +1,5 @@
 import type { PullConflict, ScoreChange } from "./api";
+import { displayBranch, formatLayer } from "./copy";
 
 export type MeasureRangeGroup = {
   id: string;
@@ -71,8 +72,8 @@ export function groupChangesByMeasureRange(
       id: same ? `m-${rangeStart}` : `m-${rangeStart}-${rangeEnd}`,
       from: rangeStart,
       to: rangeEnd,
-      label: same ? `Measure ${rangeStart}` : `Measures ${rangeStart}–${rangeEnd}`,
-      shortLabel: same ? `m.${rangeStart}` : `m.${rangeStart}–${rangeEnd}`,
+      label: same ? `Bar ${rangeStart}` : `Bars ${rangeStart}–${rangeEnd}`,
+      shortLabel: same ? `Bar ${rangeStart}` : `Bars ${rangeStart}–${rangeEnd}`,
       parts,
       changes: bucket,
     });
@@ -106,25 +107,25 @@ export function formatDiffAsText(
 ): string {
   const lines: string[] = [];
   if (header) {
-    lines.push(`--- ${header.fromLabel}`);
-    lines.push(`+++ ${header.toLabel}`);
+    lines.push(`Previous: ${header.fromLabel}`);
+    lines.push(`Updated:  ${header.toLabel}`);
     lines.push("");
   }
   if (groups.length === 0) {
-    lines.push("(No structural musical differences)");
+    lines.push("(No musical differences detected)");
     return lines.join("\n");
   }
   for (const g of groups) {
     const partSuffix = g.parts.length > 0 ? ` · ${g.parts.join(", ")}` : "";
-    lines.push(`@@ ${g.label}${partSuffix} @@`);
+    lines.push(`${g.label}${partSuffix}`);
     for (const ch of g.changes) {
-      const m = ch.measure ? `m.${ch.measure}` : "score";
+      const m = ch.measure ? `Bar ${ch.measure}` : "Score";
       const part =
-        ch.partName ?? (ch.staff && ch.staff > 0 ? `Staff ${ch.staff}` : "All");
-      const beat = ch.beat ? ` beat ${ch.beat}` : "";
+        ch.partName ?? (ch.staff && ch.staff > 0 ? `Staff ${ch.staff}` : "All parts");
+      const beat = ch.beat ? `, beat ${ch.beat}` : "";
       lines.push(`  [${m} · ${part}${beat}] ${ch.kind}`);
-      if (ch.before) lines.push(`    - ${ch.before}`);
-      if (ch.after) lines.push(`    + ${ch.after}`);
+      if (ch.before) lines.push(`    Removed: ${ch.before}`);
+      if (ch.after) lines.push(`    Added:   ${ch.after}`);
     }
     lines.push("");
   }
@@ -167,19 +168,21 @@ export function formatConflictsAsText(
   conflicts: PullConflict[],
   labels: { target: string; source: string },
 ): string {
+  const targetLabel = displayBranch(labels.target);
+  const sourceLabel = displayBranch(labels.source);
   const lines: string[] = [
-    `# Merge Conflicts (${conflicts.length})`,
-    `# Ours: ${labels.target}  |  Theirs: ${labels.source}`,
+    `Overlapping Edits (${conflicts.length})`,
+    `Drafts: ${targetLabel}  vs.  ${sourceLabel}`,
     "",
   ];
   for (const cf of conflicts) {
-    const loc = cf.measure !== null ? `m.${cf.measure} · ${cf.location}` : cf.location;
-    lines.push(`@@ ${cf.layer} · ${loc} @@`);
+    const loc = cf.measure !== null ? `Bar ${cf.measure} · ${cf.location}` : cf.location;
+    lines.push(`${formatLayer(cf.layer)} · ${loc}`);
     lines.push(`  ${cf.description}`);
-    if (cf.base !== null) lines.push(`  base:   ${cf.base}`);
-    if (cf.ours !== null) lines.push(`  - ours:   ${cf.ours}`);
-    if (cf.theirs !== null) lines.push(`  + theirs: ${cf.theirs}`);
-    if (cf.note) lines.push(`  note:   ${cf.note}`);
+    if (cf.base !== null) lines.push(`  Original:      ${cf.base}`);
+    if (cf.ours !== null) lines.push(`  ${targetLabel}: ${cf.ours}`);
+    if (cf.theirs !== null) lines.push(`  ${sourceLabel}: ${cf.theirs}`);
+    if (cf.note) lines.push(`  AI note:       ${cf.note}`);
     lines.push("");
   }
   return lines.join("\n").trimEnd();

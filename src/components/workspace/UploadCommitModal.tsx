@@ -8,6 +8,7 @@ import {
   type CommitSummary,
   type SuggestionResponse,
 } from "@/lib/ui/api";
+import { displayBranch, formatSuggestionSource } from "@/lib/ui/copy";
 
 export default function UploadCommitModal({
   projectId,
@@ -48,7 +49,7 @@ export default function UploadCommitModal({
 
   function buildFormData(includeMessage: boolean): FormData {
     if (!primaryFile && !nativeFile) {
-      throw new Error("Select a MusicXML/MXL score or a native .mscz/.mscx file.");
+      throw new Error("Select a sheet music file (.musicxml or .mxl) or a MuseScore file (.mscz or .mscx).");
     }
     const files: Array<{
       field: string;
@@ -133,7 +134,7 @@ export default function UploadCommitModal({
       setError(
         err instanceof ApiClientError
           ? err.message
-          : "Could not generate commit message suggestion.",
+          : "Could not suggest a version note right now.",
       );
     } finally {
       setSuggesting(false);
@@ -144,11 +145,11 @@ export default function UploadCommitModal({
     event.preventDefault();
     if (submitting) return;
     if (!primaryFile && !nativeFile) {
-      setError("Select a MusicXML/MXL score or a native .mscz/.mscx file.");
+      setError("Select a sheet music file (.musicxml or .mxl) or a MuseScore file (.mscz or .mscx).");
       return;
     }
     if (!message.trim()) {
-      setError("Enter a commit message.");
+      setError("Enter a short note describing what changed in this version.");
       return;
     }
 
@@ -175,11 +176,11 @@ export default function UploadCommitModal({
         });
         setUseNewBranch(true);
         setError(
-          "This branch has newer commits. Create a new branch below to fork your changes without losing them.",
+          "A newer version was saved to this draft while you were working. Give your version a new draft name below so nothing is overwritten.",
         );
       } else {
         setError(
-          err instanceof ApiClientError ? err.message : "Commit upload failed.",
+          err instanceof ApiClientError ? err.message : "Could not upload this version.",
         );
       }
     } finally {
@@ -197,9 +198,9 @@ export default function UploadCommitModal({
       <div className="w-full max-w-xl rounded-xl border border-[var(--line)] bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-[var(--line)] px-5 py-4">
           <div>
-            <div className="eyebrow">Branch · {branch}</div>
+            <div className="eyebrow">Draft · {displayBranch(branch)}</div>
             <h2 id="upload-commit-title" className="text-xl font-bold">
-              Upload Score Commit
+              Upload New Version
             </h2>
           </div>
           <button
@@ -217,9 +218,9 @@ export default function UploadCommitModal({
               htmlFor="commit-primary"
               className="mb-1.5 block text-xs font-semibold"
             >
-              Score Preview File (.musicxml or .mxl){" "}
+              Sheet Music Preview (.musicxml or .mxl){" "}
               <span className="font-normal text-[var(--ink-3)]">
-                (recommended — enables browser sheet music &amp; diffs)
+                (recommended — lets everyone view, listen, and compare bars online)
               </span>
             </label>
             <input
@@ -239,9 +240,9 @@ export default function UploadCommitModal({
               htmlFor="commit-native"
               className="mb-1.5 block text-xs font-semibold"
             >
-              Native MuseScore File (.mscz or .mscx){" "}
+              MuseScore Project File (.mscz or .mscx){" "}
               <span className="font-normal text-[var(--ink-3)]">
-                (enables automatic 3-way merge &amp; audio/metadata diffs)
+                (optional — lets ScoreControl combine edits &amp; compare mixer/layout changes)
               </span>
             </label>
             <input
@@ -251,7 +252,7 @@ export default function UploadCommitModal({
                 const f = e.target.files?.[0] ?? null;
                 if (f && !/\.(mscz|mscx)$/i.test(f.name)) {
                   setNativeFile(null);
-                  setError("Native file must be a .mscz or .mscx file.");
+                  setError("Please select a MuseScore file (.mscz or .mscx).");
                   e.target.value = "";
                   return;
                 }
@@ -265,15 +266,15 @@ export default function UploadCommitModal({
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <label htmlFor="commit-msg" className="text-xs font-semibold">
-                Commit Message
+                Version Note
               </label>
               <button
                 type="button"
                 onClick={handleSuggest}
                 disabled={suggesting || (!primaryFile && !nativeFile)}
-                className="rounded-md border border-[var(--brass)]/40 bg-[var(--brass-soft)] px-2.5 py-1 font-mono text-[11px] font-medium text-[var(--brass)] hover:brightness-95 disabled:opacity-50"
+                className="rounded-md border border-[var(--brass)]/40 bg-[var(--brass-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--brass)] hover:brightness-95 disabled:opacity-50"
               >
-                {suggesting ? "Drafting..." : "✨ Suggest with AI"}
+                {suggesting ? "Writing..." : "✨ Suggest Note"}
               </button>
             </div>
             <textarea
@@ -283,32 +284,33 @@ export default function UploadCommitModal({
               placeholder="Describe the musical changes in this version..."
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              className="w-full rounded-md border border-[var(--line)] px-3 py-2 font-mono text-xs outline-none focus:border-primary"
+              className="w-full rounded-md border border-[var(--line)] px-3 py-2 text-xs outline-none focus:border-primary"
             />
             {suggestInfo && (
-              <p className="mt-1 font-mono text-[11px] text-[var(--ink-3)]">
-                Drafted via {suggestInfo.model} ({suggestInfo.basis})
+              <p className="mt-1 text-[11px] text-[var(--ink-3)]">
+                {formatSuggestionSource(suggestInfo.model, suggestInfo.basis)}
               </p>
             )}
           </div>
 
           {staleInfo && (
             <div className="aibox space-y-2 text-xs">
-              <div className="eyebrow">Branch ahead</div>
+              <div className="eyebrow">Newer version available</div>
               <p>
-                {branch} has {staleInfo.commitsAhead ?? "newer"} commit(s)
+                {displayBranch(branch)} has {staleInfo.commitsAhead ?? "newer"} newer
+                version{staleInfo.commitsAhead === 1 ? "" : "s"}
                 {staleInfo.headMessage
                   ? ` (latest: "${staleInfo.headMessage}")`
                   : ""}
-                . Fork to a new branch:
+                . Save your upload as a separate draft:
               </p>
               <input
                 type="text"
                 required
-                placeholder="new-branch-name"
+                placeholder="e.g. strings-revoice"
                 value={newBranchName}
                 onChange={(e) => setNewBranchName(e.target.value)}
-                className="h-9 w-full rounded-md border border-[var(--line)] bg-white px-3 font-mono text-xs"
+                className="h-9 w-full rounded-md border border-[var(--line)] bg-white px-3 text-xs"
               />
             </div>
           )}
@@ -332,7 +334,7 @@ export default function UploadCommitModal({
               disabled={submitting}
               className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90 disabled:opacity-60"
             >
-              {submitting ? "Committing..." : "Commit Score"}
+              {submitting ? "Uploading..." : "Save Version"}
             </button>
           </div>
         </form>

@@ -9,6 +9,7 @@ import {
   type ProjectRole,
 } from "@/lib/ui/api";
 import { avatarInfo, branchColor, fmtDay, fmtTime, hasRole } from "@/lib/ui/format";
+import { displayBranch } from "@/lib/ui/copy";
 
 export default function HistoryView({
   projectId,
@@ -63,7 +64,7 @@ export default function HistoryView({
           setError(
             err instanceof ApiClientError
               ? err.message
-              : "Could not load commit history.",
+              : "Could not load version history.",
           );
           setLoadedKey(fetchKey);
         }
@@ -88,7 +89,7 @@ export default function HistoryView({
       setNextCursor(res.nextCursor);
     } catch (err) {
       onToast(
-        err instanceof ApiClientError ? err.message : "Could not load more commits.",
+        err instanceof ApiClientError ? err.message : "Could not load older versions.",
       );
     } finally {
       setLoadingMore(false);
@@ -104,13 +105,17 @@ export default function HistoryView({
           body: JSON.stringify({ archived: !b.archived }),
         },
       );
-      onToast(b.archived ? `Restored branch ${b.name}.` : `Archived ${b.name}.`);
+      onToast(
+        b.archived
+          ? `Restored draft "${displayBranch(b.name)}".`
+          : `Archived draft "${displayBranch(b.name)}".`,
+      );
       onBranchesChanged();
     } catch (err) {
       onToast(
         err instanceof ApiClientError
           ? err.message
-          : "Could not update branch.",
+          : "Could not update draft.",
       );
     }
   }
@@ -134,7 +139,8 @@ export default function HistoryView({
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <div className="eyebrow">
-            Branch · {branch} · {commits.length} loaded
+            Draft · {displayBranch(branch)} · {commits.length} version
+            {commits.length === 1 ? "" : "s"}
           </div>
           <h1 className="mt-1 text-3xl font-bold text-[var(--ink)]">History</h1>
         </div>
@@ -144,7 +150,7 @@ export default function HistoryView({
             onClick={() => onOpenCommit(activeBranchObj.headHash!)}
             className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90"
           >
-            Open latest on {branch}
+            Open latest on {displayBranch(branch)}
           </button>
         )}
       </div>
@@ -167,11 +173,11 @@ export default function HistoryView({
           ) : commits.length === 0 ? (
             <div className="rounded-xl border border-[var(--line)] bg-white p-8 text-center">
               <p className="font-display text-lg font-semibold">
-                No commits on {branch} yet
+                No saved versions on {displayBranch(branch)} yet
               </p>
               <p className="mt-1 text-sm text-[var(--ink-2)]">
-                Push a snapshot from the MuseScore 4 plugin or click{" "}
-                <strong>Upload Commit</strong> above.
+                Save a score from the MuseScore 4 plugin or click{" "}
+                <strong>Upload Version</strong> above.
               </p>
             </div>
           ) : (
@@ -183,7 +189,7 @@ export default function HistoryView({
                   </div>
                   <ul className="overflow-hidden rounded-xl border border-[var(--line)] bg-white divide-y divide-[var(--line-2)]">
                     {g.items.map((c) => {
-                      const authorLabel = c.author?.username ?? "deleted";
+                      const authorLabel = c.author?.username ?? "Former member";
                       const av = avatarInfo(authorLabel);
                       const isHead = activeBranchObj?.headHash === c.hash;
                       return (
@@ -212,15 +218,14 @@ export default function HistoryView({
                                   {av.initials}
                                 </span>
                                 <span>{authorLabel}</span>
-                                <span className="hash">{c.shortHash}</span>
                                 {c.parents.length > 1 && (
-                                  <span className="rounded bg-[var(--brass-soft)] px-1.5 py-0.5 font-mono text-[10px] font-medium text-[var(--brass)]">
-                                    merge
+                                  <span className="rounded bg-[var(--brass-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--brass)]">
+                                    Combined
                                   </span>
                                 )}
                                 {isHead && (
-                                  <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-secondary">
-                                    HEAD
+                                  <span className="rounded bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-secondary">
+                                    Latest
                                   </span>
                                 )}
                                 <span>{fmtTime(c.createdAt)}</span>
@@ -250,7 +255,7 @@ export default function HistoryView({
                     disabled={loadingMore}
                     className="rounded-md border border-[var(--line)] bg-white px-4 py-2 text-xs font-semibold hover:border-primary disabled:opacity-50"
                   >
-                    {loadingMore ? "Loading..." : "Load older commits"}
+                    {loadingMore ? "Loading..." : "Load older versions"}
                   </button>
                 </div>
               )}
@@ -260,12 +265,12 @@ export default function HistoryView({
 
         <aside className="rounded-xl border border-[var(--line)] bg-white">
           <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
-            <h2 className="text-base font-semibold">Branches</h2>
+            <h2 className="text-base font-semibold">Drafts</h2>
             {branches.some((b) => b.archived) && (
               <button
                 type="button"
                 onClick={() => setShowArchived((s) => !s)}
-                className="font-mono text-[11px] text-[var(--ink-2)] hover:underline"
+                className="text-xs font-medium text-[var(--ink-2)] hover:underline"
               >
                 {showArchived ? "Hide archived" : "Show archived"}
               </button>
@@ -287,16 +292,11 @@ export default function HistoryView({
                       className="inline-block h-2 w-2 rounded-full"
                       style={{ backgroundColor: branchColor(b.name) }}
                     />
-                    {b.name}
+                    {displayBranch(b.name)}
                   </button>
                   <p className="mt-1.5 truncate text-xs text-[var(--ink-2)]">
-                    {b.headMessage ?? "No commits"}
+                    {b.headMessage ?? "No versions yet"}
                   </p>
-                  {b.headHash && (
-                    <p className="mt-0.5 font-mono text-[11px] text-[var(--ink-3)]">
-                      {b.headHash.slice(0, 7)}
-                    </p>
-                  )}
                 </div>
                 <div className="flex shrink-0 flex-col items-end gap-1">
                   {b.name !== "main" && !b.archived && b.headHash && (
@@ -305,7 +305,7 @@ export default function HistoryView({
                       onClick={() => onStartPullRequest(b.name, "main")}
                       className="rounded border border-[var(--line)] px-2 py-1 text-[11px] font-medium hover:border-primary"
                     >
-                      Open PR
+                      Propose combining
                     </button>
                   )}
                   {isAdmin && b.name !== "main" && (

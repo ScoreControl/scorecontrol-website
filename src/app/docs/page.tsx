@@ -1,5 +1,6 @@
 import { Barlow_Condensed } from "next/font/google";
 import Link from "next/link";
+import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
 import SiteLayout from "../components/SiteLayout";
 import { getCurrentUser } from "@/lib/auth/user";
 
@@ -16,11 +17,11 @@ export const PLUGIN_REPO_URL =
 const SECTIONS = [
   { id: "quickstart", label: "Quick Start" },
   { id: "plugin", label: "MuseScore 4 Plugin" },
-  { id: "commits", label: "Commits & History" },
-  { id: "viewer", label: "Score Viewer & Playback" },
-  { id: "pulls", label: "Pull Requests & Merging" },
-  { id: "collaboration", label: "Collaborators & Roles" },
-  { id: "ai", label: "AI & Bring Your Own Key" },
+  { id: "commits", label: "Versions & Drafts" },
+  { id: "viewer", label: "Sheet Music & Playback" },
+  { id: "pulls", label: "Comparing & Combining" },
+  { id: "collaboration", label: "Collaborators & Permissions" },
+  { id: "ai", label: "AI Assistant & Personal Key" },
 ] as const;
 
 export default async function DocsPage() {
@@ -28,20 +29,25 @@ export default async function DocsPage() {
 
   return (
     <SiteLayout user={user} padded={false}>
-      <div className="border-b border-[var(--line)] bg-white">
+      <div className="relative isolate min-h-[calc(100vh-5rem)]">
+        <InteractiveStaffBackground variant="subtle" mode="sticky" />
+
+        <div className="relative z-10">
+          <div className="border-b border-[var(--line)] bg-white/75 backdrop-blur-[1px]">
         <div className="mx-auto max-w-6xl px-6 py-12">
           <div className="flex flex-wrap items-end justify-between gap-6">
             <div className="max-w-2xl">
-              <div className="eyebrow">Documentation · User Guide</div>
+              <div className="eyebrow">User Guide</div>
               <h1
                 className={`${heroFont.className} mt-2 text-5xl font-bold tracking-tight text-secondary sm:text-6xl`}
               >
                 Using <span className="text-primary">SCORE</span>CONTROL
               </h1>
               <p className="mt-3 text-base leading-relaxed text-[var(--ink-2)]">
-                Version control for sheet music: commit from MuseScore Studio 4
-                or the browser, inspect measure-by-measure diffs, play back
-                revisions, and merge arrangements cleanly with collaborators.
+                Save every stage of a piece, try alternate arrangements in
+                separate drafts, compare changes bar by bar with audio playback,
+                and combine edits cleanly with collaborators — right from
+                MuseScore Studio 4 or your browser.
               </p>
             </div>
 
@@ -61,7 +67,7 @@ export default async function DocsPage() {
                 rel="noopener noreferrer"
                 className="rounded-lg border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--ink)] transition hover:border-primary"
               >
-                Plugin GitHub
+                Plugin Page
               </a>
             </div>
           </div>
@@ -70,9 +76,9 @@ export default async function DocsPage() {
 
       <div className="mx-auto grid max-w-6xl grid-cols-1 gap-8 px-6 py-10 lg:grid-cols-[220px_minmax(0,1fr)]">
         <aside className="lg:sticky lg:top-8 lg:self-start">
-          <div className="rounded-xl border border-[var(--line)] bg-white p-4">
+          <div className="rounded-xl border border-[var(--line)] bg-white/92 p-4 backdrop-blur-[1px]">
             <div className="eyebrow mb-2">On this page</div>
-            <nav aria-label="Documentation sections" className="space-y-1">
+            <nav aria-label="Guide sections" className="space-y-1">
               {SECTIONS.map((s) => (
                 <a
                   key={s.id}
@@ -90,7 +96,7 @@ export default async function DocsPage() {
           {/* Quick Start */}
           <section
             id="quickstart"
-            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white p-6"
+            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white/92 p-6 backdrop-blur-[1px]"
           >
             <div className="eyebrow">1 · Getting Started</div>
             <h2
@@ -105,26 +111,34 @@ export default async function DocsPage() {
                 <Link href="/signup" className="text-secondary underline">
                   Sign Up
                 </Link>{" "}
-                page and pick a unique username (used when collaborators invite
-                you to projects).
+                page and pick a unique username so collaborators can invite you
+                to score projects.
               </li>
               <li>
-                <strong className="text-[var(--ink)]">Create a project</strong>{" "}
+                <strong className="text-[var(--ink)]">
+                  Create a score project
+                </strong>{" "}
                 from your{" "}
                 <Link href="/projects" className="text-secondary underline">
                   Projects dashboard
-                </Link>{" "}
-                (each project starts with an empty <code className="hash">main</code>{" "}
-                branch).
+                </Link>
+                . Every new project starts with your{" "}
+                <strong className="text-[var(--ink)]">Main Score</strong> ready
+                for its first saved version.
               </li>
               <li>
-                <strong className="text-[var(--ink)]">Push your first score</strong>{" "}
-                either directly from <strong>MuseScore Studio 4</strong> using
+                <strong className="text-[var(--ink)]">
+                  Save your first version
+                </strong>{" "}
+                either directly inside <strong>MuseScore Studio 4</strong> using
                 the ScoreControl plugin below, or by clicking{" "}
-                <strong>Upload Commit</strong> on the website (upload{" "}
-                <code className="hash">.musicxml</code> as primary, plus optional{" "}
-                <code className="hash">.mscx</code> / <code className="hash">.mscz</code>{" "}
-                as native for 3-way merging and MuseScore metadata diffs).
+                <strong>Upload Version</strong> on the website (upload your{" "}
+                <code className="hash">.musicxml</code> /{" "}
+                <code className="hash">.mxl</code> file for browser sheet music
+                &amp; comparisons, plus your{" "}
+                <code className="hash">.mscz</code> /{" "}
+                <code className="hash">.mscx</code> file to combine drafts
+                automatically).
               </li>
             </ol>
           </section>
@@ -132,7 +146,7 @@ export default async function DocsPage() {
           {/* MuseScore Plugin */}
           <section
             id="plugin"
-            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white p-6"
+            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white/92 p-6 backdrop-blur-[1px]"
           >
             <div className="eyebrow">2 · MuseScore Studio 4</div>
             <h2
@@ -141,10 +155,10 @@ export default async function DocsPage() {
               Installing &amp; Using the ScoreControl Plugin
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-              The ScoreControl plugin lets you sign in, commit, switch branches,
-              pull older versions, and open pull requests directly inside{" "}
-              <strong className="text-[var(--ink)]">MuseScore Studio 4.x</strong>{" "}
-              — no API keys required.
+              The ScoreControl plugin lets you sign in, save versions, switch
+              between drafts, open older versions, and combine arrangements
+              directly inside{" "}
+              <strong className="text-[var(--ink)]">MuseScore Studio 4</strong>.
             </p>
 
             <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -155,9 +169,9 @@ export default async function DocsPage() {
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-lg bg-secondary px-4 py-2 text-xs font-semibold text-white transition hover:bg-secondary/90"
               >
-                ↓ Download ScoreControlPlugin.qml
+                ↓ Download Plugin File
               </a>
-              <span className="font-mono text-[11px] text-[var(--ink-3)]">
+              <span className="text-xs text-[var(--ink-3)]">
                 If your browser opens it as text, right-click → Save link as…
               </span>
             </div>
@@ -170,11 +184,15 @@ export default async function DocsPage() {
                 <ul className="mt-2 space-y-1 font-mono text-xs text-[var(--ink)]">
                   <li>
                     <strong>Windows:</strong>{" "}
-                    <code>C:\Users\&lt;you&gt;\Documents\MuseScore4\Plugins\</code>
+                    <code>
+                      C:\Users\YourName\Documents\MuseScore4\Plugins\
+                    </code>
                   </li>
                   <li>
                     <strong>macOS:</strong>{" "}
-                    <code>~/Documents/MuseScore4/Plugins/</code>
+                    <code>
+                      /Users/YourName/Documents/MuseScore4/Plugins/
+                    </code>
                   </li>
                   <li>
                     <strong>Linux:</strong>{" "}
@@ -184,161 +202,153 @@ export default async function DocsPage() {
               </li>
               <li>
                 Restart MuseScore 4, go to{" "}
-                <strong className="text-[var(--ink)]">
-                  Home → Plugins
-                </strong>{" "}
+                <strong className="text-[var(--ink)]">Home → Plugins</strong>{" "}
                 (or <strong>Plugins → Manage plugins…</strong>), and enable{" "}
                 <strong>ScoreControl</strong>.
               </li>
               <li>
-                Open a score and launch the plugin from the{" "}
-                <strong className="text-[var(--ink)]">Plugins</strong> menu,
-                then sign in with your ScoreControl username/email and password.
+                Open a score, launch <strong>Plugins → ScoreControl</strong>,
+                and sign in with your ScoreControl username/email and password.
               </li>
             </ol>
 
             <div className="aibox mt-5">
               <div className="eyebrow mb-1">
-                Important · Save Once as Uncompressed .mscx
+                One-Time Tip · Enable Automatic Combining in MuseScore
               </div>
               <p className="text-xs leading-relaxed">
-                For full MuseScore metadata diffs and automatic 3-way PR
-                merging, save a brand-new score <strong>once</strong> via{" "}
+                To let ScoreControl combine edits automatically and track mixer
+                &amp; page-layout changes, save a brand-new score{" "}
+                <strong>once</strong> via{" "}
                 <strong>
                   File → Save As → Save to computer → Uncompressed MuseScore
                   folder (.mscx)
                 </strong>
-                . After that, keep editing that same file — clicking{" "}
-                <strong>Commit</strong> saves in place and uploads both{" "}
-                <code className="hash">.musicxml</code> and{" "}
-                <code className="hash">.mscx</code> without creating{" "}
-                <em>final_v2</em> clutter. Pulling any commit or branch in the
-                plugin automatically keeps it as <code className="hash">.mscx</code>.
+                . After that, just keep working in that same file — clicking{" "}
+                <strong>Save Version</strong> updates it in place without
+                creating <em>final_v2</em> file clutter. Whenever you open a
+                version from the plugin, it stays in this format automatically.
               </p>
             </div>
           </section>
 
-          {/* Commits & History */}
+          {/* Versions & Drafts */}
           <section
             id="commits"
-            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white p-6"
+            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white/92 p-6 backdrop-blur-[1px]"
           >
             <div className="eyebrow">3 · Version History</div>
             <h2
               className={`${heroFont.className} mt-1 text-3xl font-bold tracking-wide text-secondary`}
             >
-              Commits, Branches &amp; Version Tree
+              Versions, Drafts &amp; Version Map
             </h2>
             <ul className="mt-4 list-disc space-y-2.5 pl-5 text-sm leading-relaxed text-[var(--ink-2)]">
               <li>
                 <strong className="text-[var(--ink)]">History tab:</strong>{" "}
-                Browse commits grouped by day for any branch, switch branches,
-                create new branches from any commit, or click{" "}
-                <strong>Open score</strong> to inspect a revision.
+                Browse every saved version grouped by day, switch between drafts
+                (like <em>Main Score</em> or an alternate arrangement), start a
+                new draft from any point in history, or click{" "}
+                <strong>Open score</strong> to view and listen to a version.
               </li>
               <li>
-                <strong className="text-[var(--ink)]">Version Tree tab:</strong>{" "}
-                Pan-and-zoom visual commit graph across all active branches,
-                with search and quick PR creation.
+                <strong className="text-[var(--ink)]">Version Map tab:</strong>{" "}
+                Pan and zoom across a visual timeline of every draft and saved
+                version in your piece, with search and one-click merge
+                proposals.
               </li>
               <li>
                 <strong className="text-[var(--ink)]">
-                  Full Score vs. Diff from previous:
+                  Full Score vs. Compare with previous:
                 </strong>{" "}
-                When inspecting any commit that has a parent, toggle between{" "}
+                When viewing any saved version, toggle between{" "}
                 <strong>Full Score</strong> and{" "}
-                <strong>Diff from previous</strong> to see exactly which
-                measures changed in that single commit (both side-by-side visual
-                diff and structured change list).
+                <strong>Compare with previous</strong> to see exactly which bars
+                changed in that edit (both highlighted sheet music and a clear
+                bar-by-bar list).
               </li>
             </ul>
           </section>
 
-          {/* Score Viewer & Playback */}
+          {/* Sheet Music & Playback */}
           <section
             id="viewer"
-            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white p-6"
+            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white/92 p-6 backdrop-blur-[1px]"
           >
             <div className="eyebrow">4 · Browser Sheet Music</div>
             <h2
               className={`${heroFont.className} mt-1 text-3xl font-bold tracking-wide text-secondary`}
             >
-              Sheet Music Viewer &amp; Web Audio Playback
+              Sheet Music Viewer &amp; Playback
             </h2>
             <ul className="mt-4 list-disc space-y-2.5 pl-5 text-sm leading-relaxed text-[var(--ink-2)]">
               <li>
                 <strong className="text-[var(--ink)]">
-                  Engraved rendering:
+                  Engraved sheet music in your browser:
                 </strong>{" "}
-                Powered by OpenSheetMusicDisplay (OSMD), supporting{" "}
-                <code className="hash">.musicxml</code> and compressed{" "}
-                <code className="hash">.mxl</code> scores with percussion,
-                glissandos, dynamics, beams, and multi-part staves.
+                View <code className="hash">.musicxml</code> and{" "}
+                <code className="hash">.mxl</code> scores directly online with
+                percussion, glissandos, dynamics, beams, and multi-part staves.
               </li>
               <li>
                 <strong className="text-[var(--ink)]">
-                  Zoom &amp; Auto Pagination:
+                  Zoom &amp; Page Layout:
                 </strong>{" "}
-                Use <strong>− / +</strong> to scale (30%–150%) and{" "}
-                <strong>Auto | 8 | 16 | 32 | All</strong> to control bars per
-                page. <strong>Auto</strong> dynamically sizes each page to fit
-                your screen width without horizontal overflow.
+                Use <strong>− / +</strong> to zoom (30%–150%) and{" "}
+                <strong>Auto | 8 | 16 | 32 | All</strong> to choose how many
+                bars appear per page. <strong>Auto</strong> fits bars neatly to
+                your screen width.
               </li>
               <li>
                 <strong className="text-[var(--ink)]">
-                  Play / Pause / Stop &amp; Click-to-Seek:
+                  Built-in Playback &amp; Click-to-Seek:
                 </strong>{" "}
-                Hit <strong>▶ Play</strong> on any full score, PR diff, or
-                individual merge conflict bar to audition it via the built-in
-                Web Audio synth. Click any measure to seek directly to that bar;
-                pages prerender in the background and turn automatically during
-                playback.
+                Click <strong>▶ Play</strong> on any full score, bar comparison,
+                or overlapping edit to hear it immediately. Click any bar to
+                jump playback straight there; pages turn automatically as the
+                music plays.
               </li>
             </ul>
           </section>
 
-          {/* Pull Requests & Merging */}
+          {/* Comparing & Combining */}
           <section
             id="pulls"
-            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white p-6"
+            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white/92 p-6 backdrop-blur-[1px]"
           >
-            <div className="eyebrow">5 · Diffs &amp; 3-Way Merging</div>
+            <div className="eyebrow">5 · Comparing &amp; Combining</div>
             <h2
               className={`${heroFont.className} mt-1 text-3xl font-bold tracking-wide text-secondary`}
             >
-              Pull Requests &amp; Conflict Resolution
+              Merge Proposals &amp; Resolving Overlapping Edits
             </h2>
             <ol className="mt-4 list-decimal space-y-2.5 pl-5 text-sm leading-relaxed text-[var(--ink-2)]">
               <li>
-                Click <strong>Open PR</strong> next to any feature branch in the
-                History sidebar (or go to the <strong>Pull Requests</strong> tab
-                → <strong>New Pull Request</strong>) and choose{" "}
-                <code className="hash">source → target</code>.
+                Click <strong>Propose combining</strong> next to any draft in
+                the History sidebar (or go to the <strong>Proposals</strong> tab
+                → <strong>+ New Proposal</strong>) and choose which draft you
+                want to fold into another (for example,{" "}
+                <em>brass-arrangement → Main Score</em>).
               </li>
               <li>
-                Inspect the <strong className="text-[var(--ink)]">Changes</strong>{" "}
-                view: switch between <strong>Changes list</strong> (grouped by
-                measure &amp; instrument), <strong>Split score preview</strong>{" "}
-                (Base vs. Source side-by-side with highlighted changed bars and
-                playback), and{" "}
-                <strong>Audio, Soundfonts &amp; Metadata Changes</strong> (from{" "}
-                <code className="hash">.mscz</code>/<code className="hash">.mscx</code>).
+                Review the changes: switch between <strong>Changed bars</strong>{" "}
+                (grouped by bar range and instrument),{" "}
+                <strong>Sheet music view</strong> (compare the original and
+                proposed versions with highlighted bars and playback), and{" "}
+                <strong>Playback, Instrumentation &amp; Page Layout</strong>{" "}
+                changes when MuseScore files are included.
               </li>
               <li>
-                Click <strong className="text-[var(--ink)]">Merge Pull Request</strong>.
-                If both branches edited different measures (and include{" "}
-                <code className="hash">.mscx</code>/<code className="hash">.mscz</code>),{" "}
-                <code className="hash">musicdiff</code> performs an automatic
-                3-way merge.
+                Click <strong className="text-[var(--ink)]">Combine Drafts</strong>.
+                If both drafts edited different bars (and include MuseScore
+                files), ScoreControl combines them automatically.
               </li>
               <li>
-                If both branches edited the <strong>same measure</strong>,
-                ScoreControl displays each conflict with a visual &amp; playable{" "}
-                <strong>Ours vs. Theirs</strong> excerpt and Claude AI
-                explanations. Pick <strong>Keep Base</strong>,{" "}
-                <strong>Keep Ours</strong>, or <strong>Accept Theirs</strong>{" "}
-                for each conflict, then click{" "}
-                <strong>Apply Resolutions &amp; Merge</strong>.
+                If both drafts edited the <strong>same bar</strong>,
+                ScoreControl shows each overlap with a playable preview of both
+                versions and a plain-English AI explanation. Pick which draft to
+                keep for each overlap (or keep the original), then click{" "}
+                <strong>Combine with My Choices</strong>.
               </li>
             </ol>
           </section>
@@ -346,7 +356,7 @@ export default async function DocsPage() {
           {/* Collaboration */}
           <section
             id="collaboration"
-            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white p-6"
+            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white/92 p-6 backdrop-blur-[1px]"
           >
             <div className="eyebrow">6 · Teams</div>
             <h2
@@ -356,33 +366,33 @@ export default async function DocsPage() {
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
               Open the <strong className="text-[var(--ink)]">Members</strong>{" "}
-              tab in any project (or the Collaborators screen in the MuseScore
-              plugin) to invite teammates by username:
+              tab in any project (or the Members screen in the MuseScore plugin)
+              to invite teammates by username:
             </p>
             <div className="mt-4 grid gap-3 sm:grid-cols-2">
               {[
                 {
                   role: "Owner",
-                  desc: "Full control, including project deletion and managing admins.",
+                  desc: "Full control over the project, including deleting the project and managing Managers.",
                 },
                 {
-                  role: "Admin",
-                  desc: "Manage editors/viewers, rename project, and archive/restore branches.",
+                  role: "Manager",
+                  desc: "Invite or remove collaborators, rename the project, and archive or restore drafts.",
                 },
                 {
-                  role: "Editor",
-                  desc: "Commit, create branches, open PRs, resolve conflicts, and merge.",
+                  role: "Collaborator",
+                  desc: "Save versions, create drafts, open merge proposals, choose between overlapping edits, and combine drafts.",
                 },
                 {
                   role: "Viewer",
-                  desc: "Read-only access to browse scores, history, diffs, and pull commits.",
+                  desc: "Read-only access to view scores, listen to playback, compare changes, and download versions.",
                 },
               ].map((r) => (
                 <div
                   key={r.role}
                   className="rounded-lg border border-[var(--line-2)] bg-[var(--surface-2)]/60 p-3.5"
                 >
-                  <div className="font-mono text-xs font-semibold uppercase text-secondary">
+                  <div className="text-xs font-semibold uppercase tracking-wide text-secondary">
                     {r.role}
                   </div>
                   <p className="mt-1 text-xs leading-relaxed text-[var(--ink-2)]">
@@ -393,34 +403,34 @@ export default async function DocsPage() {
             </div>
           </section>
 
-          {/* AI & BYOK */}
+          {/* AI Assistant */}
           <section
             id="ai"
-            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white p-6"
+            className="scroll-mt-8 rounded-xl border border-[var(--line)] bg-white/92 p-6 backdrop-blur-[1px]"
           >
             <div className="eyebrow">7 · AI Assistant</div>
             <h2
               className={`${heroFont.className} mt-1 text-3xl font-bold tracking-wide text-secondary`}
             >
-              AI Summaries &amp; Bring Your Own Anthropic Key
+              AI Summaries &amp; Personal AI Key
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-              ScoreControl uses Claude Haiku (with a free rule-based fallback)
-              for commit message suggestions, automatic background commit
-              summaries (<code className="hash">aiSummary</code>), and
-              plain-language merge conflict explanations.
+              ScoreControl can automatically suggest version notes, write short
+              summaries of what changed in each saved version, and explain
+              overlapping edits in plain musical language.
             </p>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-              Want to use your own Anthropic API key instead of the shared
-              server budget? Visit{" "}
+              If you&apos;d like unlimited AI usage on your own billing, you can
+              optionally add a personal Claude (Anthropic) key under{" "}
               <Link href="/account" className="text-secondary underline">
-                Account → Anthropic API Key (BYOK)
-              </Link>{" "}
-              and save your <code className="hash">sk-ant-...</code> key. It is
-              encrypted at rest with AES-256-GCM in Supabase and automatically
-              applies to both website and MuseScore plugin requests.
+                Account → Personal AI Key
+              </Link>
+              . Your key is stored encrypted and works automatically across both
+              the website and the MuseScore plugin.
             </p>
           </section>
+        </div>
+      </div>
         </div>
       </div>
     </SiteLayout>

@@ -10,6 +10,7 @@ import {
   type PullRequest,
 } from "@/lib/ui/api";
 import { hasRole } from "@/lib/ui/format";
+import { displayBranch, formatRole } from "@/lib/ui/copy";
 import HistoryView from "./HistoryView";
 import ScoreView from "./ScoreView";
 import VersionTreeView from "./VersionTreeView";
@@ -151,7 +152,7 @@ export default function ProjectWorkspace({
       null;
     if (!currentHead) {
       setBranchError(
-        "Create an initial commit on this branch before branching from it.",
+        "Save an initial version of your score before creating a separate draft.",
       );
       return;
     }
@@ -177,12 +178,12 @@ export default function ProjectWorkspace({
       setSelectedCommitHash(null);
       await loadWorkspace();
       setRefreshKey((k) => k + 1);
-      showToast(`Created branch ${res.branch.name}.`);
+      showToast(`Created draft "${displayBranch(res.branch.name)}".`);
     } catch (err) {
       setBranchError(
         err instanceof ApiClientError
           ? err.message
-          : "Could not create branch.",
+          : "Could not create draft.",
       );
     } finally {
       setCreatingBranch(false);
@@ -221,8 +222,8 @@ export default function ProjectWorkspace({
 
   const tabs: Array<{ id: Tab; label: string; count?: number }> = [
     { id: "history", label: "History" },
-    { id: "tree", label: "Version tree" },
-    { id: "pulls", label: "Pull requests", count: openPrCount },
+    { id: "tree", label: "Version Map" },
+    { id: "pulls", label: "Proposals", count: openPrCount },
     { id: "members", label: "Members" },
     ...(isAdmin ? [{ id: "settings" as const, label: "Settings" }] : []),
   ];
@@ -242,8 +243,8 @@ export default function ProjectWorkspace({
             <span className="truncate font-semibold text-[var(--ink)]">
               {project.name}
             </span>
-            <span className="rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[10px] uppercase text-[var(--ink-2)]">
-              {project.role}
+            <span className="rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[10px] text-[var(--ink-2)]">
+              {formatRole(project.role)}
             </span>
           </div>
 
@@ -282,7 +283,7 @@ export default function ProjectWorkspace({
 
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <label htmlFor="ws-branch-sel" className="sr-only">
-              Current branch
+              Current draft
             </label>
             <select
               id="ws-branch-sel"
@@ -291,11 +292,11 @@ export default function ProjectWorkspace({
                 setSelectedBranch(e.target.value);
                 setSelectedCommitHash(null);
               }}
-              className="h-8 rounded-md border border-[var(--line)] bg-white px-2.5 font-mono text-xs"
+              className="h-8 rounded-md border border-[var(--line)] bg-white px-2.5 text-xs font-medium"
             >
               {activeBranches.map((b) => (
                 <option key={b.name} value={b.name}>
-                  {b.name}
+                  {displayBranch(b.name)}
                 </option>
               ))}
             </select>
@@ -311,14 +312,14 @@ export default function ProjectWorkspace({
                   }}
                   className="h-8 rounded-md border border-[var(--line)] bg-white px-2.5 text-xs font-medium hover:border-primary"
                 >
-                  + Branch
+                  + New Draft
                 </button>
                 <button
                   type="button"
                   onClick={() => setUploadOpen(true)}
                   className="h-8 rounded-md bg-secondary px-3 text-xs font-semibold text-white hover:bg-secondary/90"
                 >
-                  Upload Commit
+                  Upload Version
                 </button>
               </>
             )}
@@ -431,7 +432,7 @@ export default function ProjectWorkspace({
             await loadWorkspace();
             setRefreshKey((k) => k + 1);
             showToast(
-              `Committed ${res.commit.shortHash} on ${res.branch.name}.`,
+              `Saved new version on ${displayBranch(res.branch.name)}.`,
             );
           }}
         />
@@ -448,15 +449,12 @@ export default function ProjectWorkspace({
             <div className="flex items-center justify-between border-b border-[var(--line)] px-5 py-4">
               <div>
                 <div className="eyebrow">
-                  From{" "}
-                  {(
-                    newBranchFromHash ??
-                    currentBranchObj?.headHash ??
-                    "empty"
-                  ).slice(0, 7)}
+                  {newBranchFromHash
+                    ? "Starting from selected version"
+                    : `Starting from ${displayBranch(selectedBranch)}`}
                 </div>
                 <h2 id="new-branch-title" className="text-xl font-bold">
-                  New Branch
+                  New Draft
                 </h2>
               </div>
               <button
@@ -473,18 +471,21 @@ export default function ProjectWorkspace({
                   htmlFor="branch-name-input"
                   className="mb-1.5 block text-xs font-semibold"
                 >
-                  Branch Name
+                  Draft Name
                 </label>
                 <input
                   id="branch-name-input"
                   type="text"
                   required
                   maxLength={64}
-                  placeholder="e.g. bridge-revoice"
+                  placeholder="e.g. brass-arrangement"
                   value={newBranchName}
                   onChange={(e) => setNewBranchName(e.target.value)}
-                  className="h-10 w-full rounded-md border border-[var(--line)] px-3 font-mono text-xs outline-none focus:border-primary"
+                  className="h-10 w-full rounded-md border border-[var(--line)] px-3 text-xs outline-none focus:border-primary"
                 />
+                <p className="mt-1 text-[11px] text-[var(--ink-3)]">
+                  Use letters, numbers, hyphens, or underscores (no spaces).
+                </p>
               </div>
               {branchError && (
                 <p role="alert" className="text-sm text-[var(--del)]">
@@ -504,7 +505,7 @@ export default function ProjectWorkspace({
                   disabled={creatingBranch}
                   className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90 disabled:opacity-60"
                 >
-                  {creatingBranch ? "Creating..." : "Create Branch"}
+                  {creatingBranch ? "Creating..." : "Create Draft"}
                 </button>
               </div>
             </form>

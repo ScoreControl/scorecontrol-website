@@ -85,11 +85,12 @@ export async function getUserAnthropicKeyStatus(
 /** Returns the user's decrypted BYOK Anthropic API key, or null when none is saved (or unreadable). */
 export async function getUserAnthropicKey(
   userId: string,
-  db: PrismaClient = getDb(),
+  db?: PrismaClient,
 ): Promise<string | null> {
   if (!userId) return null;
   try {
-    const row = await db.userLlmKey.findUnique({
+    const client = db ?? getDb();
+    const row = await client.userLlmKey.findUnique({
       where: { userId },
       select: { encryptedKey: true },
     });

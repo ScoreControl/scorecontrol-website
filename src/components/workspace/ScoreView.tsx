@@ -28,6 +28,12 @@ import {
   formatDiffAsText,
   groupChangesByMeasureRange,
 } from "@/lib/ui/diffRanges";
+import {
+  displayBranch,
+  formatBasis,
+  formatFileFormat,
+  formatFileRole,
+} from "@/lib/ui/copy";
 import ScoreSheetViewer from "./ScoreSheetViewer";
 
 export default function ScoreView({
@@ -94,7 +100,7 @@ export default function ScoreView({
           setError(
             err instanceof ApiClientError
               ? err.message
-              : "Could not load commit details.",
+              : "Could not load version details.",
           );
           setLoadedKey(fetchKey);
         }
@@ -137,7 +143,7 @@ export default function ScoreView({
         setDiffError(
           err instanceof ApiClientError
             ? err.message
-            : "Could not load diff from parent commit.",
+            : "Could not compare with the previous version.",
         );
         setDiffLoadedKey(fetchKey);
       }
@@ -188,10 +194,14 @@ export default function ScoreView({
   const diffTextOutput = useMemo(
     () =>
       formatDiffAsText(changedRanges, {
-        fromLabel: `Previous (${parentHash?.slice(0, 7) ?? "parent"})`,
-        toLabel: `Commit (${commit?.shortHash ?? commitHash.slice(0, 7)})`,
+        fromLabel: parentCommit?.message
+          ? `Previous: ${parentCommit.message}`
+          : "Previous version",
+        toLabel: commit?.message
+          ? `This version: ${commit.message}`
+          : "This version",
       }),
-    [changedRanges, parentHash, commit?.shortHash, commitHash],
+    [changedRanges, parentCommit, commit],
   );
 
   if (loading) {
@@ -214,13 +224,13 @@ export default function ScoreView({
           ← Back to history
         </button>
         <div className="rounded-xl border border-[var(--del)]/30 bg-[var(--del-bg)] p-5 text-sm text-[var(--del)]">
-          {error || "Commit not found."}
+          {error || "Version not found."}
         </div>
       </div>
     );
   }
 
-  const authorLabel = commit.author?.username ?? "deleted";
+  const authorLabel = commit.author?.username ?? "Former member";
   const av = avatarInfo(authorLabel);
   const musicXmlFile =
     commit.files.find(
@@ -246,7 +256,9 @@ export default function ScoreView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="eyebrow">Committed version · {commit.shortHash}</div>
+          <div className="eyebrow">
+            Saved version · {displayBranch(branch)}
+          </div>
           <h1 className="mt-1 text-2xl font-bold text-[var(--ink)] sm:text-3xl">
             {commit.message}
           </h1>
@@ -265,7 +277,7 @@ export default function ScoreView({
               onClick={() => onCreateBranchFrom(commit.hash)}
               className="rounded-md border border-[var(--line)] bg-white px-3 py-1.5 text-sm font-medium hover:border-primary"
             >
-              + Branch from here
+              + New draft from here
             </button>
           )}
         </div>
@@ -296,7 +308,7 @@ export default function ScoreView({
                       : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                   }`}
                 >
-                  Diff from previous ({parentHash.slice(0, 7)})
+                  Compare with previous
                 </button>
               </div>
               {viewMode === "diff" && diffData && (
@@ -311,7 +323,7 @@ export default function ScoreView({
                           : "border-[var(--line)] bg-white"
                       }`}
                     >
-                      Visual diff
+                      Sheet music view
                     </button>
                   )}
                   <button
@@ -323,7 +335,7 @@ export default function ScoreView({
                         : "border-[var(--line)] bg-white"
                     }`}
                   >
-                    Ranges ({changedRanges.length})
+                    Changed bars ({changedRanges.length})
                   </button>
                   <button
                     type="button"
@@ -334,7 +346,7 @@ export default function ScoreView({
                         : "border-[var(--line)] bg-white"
                     }`}
                   >
-                    Text diff
+                    Text summary
                   </button>
                 </div>
               )}
@@ -347,16 +359,16 @@ export default function ScoreView({
                 <span className="inline-block h-7 w-7 animate-spin rounded-full border-[3px] border-secondary border-t-transparent" />
                 <div>
                   <div className="text-sm font-semibold text-[var(--ink)]">
-                    Computing musical diff...
+                    Comparing versions bar by bar...
                   </div>
-                  <div className="mt-0.5 font-mono text-xs text-[var(--ink-3)]">
-                    Comparing score notation and metadata with musicdiff
+                  <div className="mt-0.5 text-xs text-[var(--ink-3)]">
+                    Checking notation, parts, and score markings
                   </div>
                 </div>
               </div>
             ) : diffError || !diffData ? (
               <div className="rounded-xl border border-[var(--del)]/30 bg-[var(--del-bg)] p-5 text-sm text-[var(--del)]">
-                {diffError || "Could not load diff."}
+                {diffError || "Could not load comparison."}
               </div>
             ) : (
               <div className="space-y-3">
@@ -365,18 +377,18 @@ export default function ScoreView({
                     {visibleDiffChanges.length} musical change
                     {visibleDiffChanges.length === 1 ? "" : "s"}
                   </span>
-                  <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)]">
-                    basis: {diffData.score.basis}
+                  <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 text-[11px] text-[var(--ink-2)]">
+                    {formatBasis(diffData.score.basis)}
                   </span>
                   {(hiddenMeasureOps > 0 || showMeasureOps) && (
                     <button
                       type="button"
                       onClick={() => setShowMeasureOps((s) => !s)}
-                      className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
+                      className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 text-[11px] text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
                     >
                       {showMeasureOps
-                        ? "Hide measure-alignment ops"
-                        : `+ ${hiddenMeasureOps} measure-alignment ops hidden`}
+                        ? "Hide barline shifts"
+                        : `+ ${hiddenMeasureOps} barline shift${hiddenMeasureOps === 1 ? "" : "s"} hidden`}
                     </button>
                   )}
                   {diffData.files.added.map((f) => (
@@ -407,15 +419,15 @@ export default function ScoreView({
 
                 {diffDisplay === "text" ? (
                   <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
-                    <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 font-mono text-xs">
+                    <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 text-xs">
                       <span className="font-semibold text-[var(--ink)]">
-                        Unified Musical Diff · Plain Text
+                        Change Summary · Plain Text
                       </span>
                       <button
                         type="button"
                         onClick={() => {
                           void navigator.clipboard.writeText(diffTextOutput);
-                          onToast("Copied diff text.");
+                          onToast("Copied change summary.");
                         }}
                         className="rounded border border-[var(--line)] bg-white px-2.5 py-0.5 text-[11px] hover:border-secondary"
                       >
@@ -430,8 +442,8 @@ export default function ScoreView({
                   <div className="space-y-3">
                     {measureRangesOnly.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-4 py-2 text-xs">
-                        <span className="mr-1 font-mono text-[11px] font-semibold uppercase text-[var(--ink-2)]">
-                          Changed ranges:
+                        <span className="mr-1 text-[11px] font-semibold uppercase text-[var(--ink-2)]">
+                          Changed bars:
                         </span>
                         {measureRangesOnly.map((r) => (
                           <button
@@ -463,7 +475,7 @@ export default function ScoreView({
 
                     <div className="space-y-2">
                       <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2">
-                        <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 font-mono text-xs">
+                        <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 text-xs">
                           <button
                             type="button"
                             onClick={() => setDiffSide("before")}
@@ -473,7 +485,7 @@ export default function ScoreView({
                                 : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                             }`}
                           >
-                            − Previous ({parentHash.slice(0, 7)})
+                            Previous version
                           </button>
                           <button
                             type="button"
@@ -484,13 +496,13 @@ export default function ScoreView({
                                 : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                             }`}
                           >
-                            + This commit ({commit.shortHash})
+                            This version
                           </button>
                         </div>
-                        <span className="font-mono text-[11px] text-[var(--ink-3)]">
+                        <span className="text-[11px] text-[var(--ink-3)]">
                           {diffSide === "before"
-                            ? "Viewing previous version (changed measures highlighted in red)"
-                            : "Viewing this commit (changed measures highlighted in green)"}
+                            ? "Viewing previous version (changed bars highlighted in red)"
+                            : "Viewing this version (changed bars highlighted in green)"}
                         </span>
                       </div>
                       <ScoreSheetViewer
@@ -525,8 +537,8 @@ export default function ScoreView({
                 ) : changedRanges.length === 0 ? (
                   <div className="rounded-xl border border-[var(--line)] bg-white p-6 text-sm text-[var(--ink-2)]">
                     {diffData.score.basis === "unavailable"
-                      ? "Structural musical diff is unavailable for this commit pair."
-                      : "No structural musical changes between the previous commit and this commit."}
+                      ? "Bar-by-bar comparison isn't available for these two versions."
+                      : "No notation changes between the previous version and this version."}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -535,8 +547,8 @@ export default function ScoreView({
                         key={group.id}
                         className="overflow-hidden rounded-xl border border-[var(--line)] bg-white"
                       >
-                        <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--accent-soft)] px-4 py-2 font-mono text-xs font-semibold text-secondary">
-                          <span>@@ {group.label} @@</span>
+                        <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--accent-soft)] px-4 py-2 text-xs font-semibold text-secondary">
+                          <span>{group.label}</span>
                           <span className="text-[11px] font-normal text-[var(--ink-2)]">
                             {group.parts.join(", ")}
                           </span>
@@ -544,13 +556,13 @@ export default function ScoreView({
                         <div className="divide-y divide-[var(--line-2)]">
                           {group.changes.map((ch, idx) => (
                             <div key={idx} className="text-xs">
-                              <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-2)] px-4 py-1.5 font-mono text-[11px] text-[var(--ink-2)]">
+                              <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-2)] px-4 py-1.5 text-[11px] text-[var(--ink-2)]">
                                 <span>
-                                  {ch.measure ? `m.${ch.measure} · ` : ""}
+                                  {ch.measure ? `Bar ${ch.measure} · ` : ""}
                                   {ch.partName ??
                                     (ch.staff && ch.staff > 0
                                       ? `Staff ${ch.staff}`
-                                      : "All")}{" "}
+                                      : "All parts")}{" "}
                                   · <strong className="text-[var(--ink)]">{ch.kind}</strong>
                                 </span>
                                 {ch.beat && <span>beat {ch.beat}</span>}
@@ -579,14 +591,14 @@ export default function ScoreView({
           ) : musicXmlFile ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-[var(--ink-2)]">
-                <span>Click any measure to inspect its coordinates.</span>
+                <span>Click any bar to jump playback there.</span>
                 {selectedMeasure && (
                   <button
                     type="button"
                     onClick={() => setSelectedMeasure(null)}
-                    className="font-mono text-secondary hover:underline"
+                    className="text-xs font-medium text-secondary hover:underline"
                   >
-                    Selected: {selectedMeasure.part} m.{selectedMeasure.measure}{" "}
+                    Selected: {selectedMeasure.part}, Bar {selectedMeasure.measure}{" "}
                     (clear)
                   </button>
                 )}
@@ -601,14 +613,14 @@ export default function ScoreView({
             </div>
           ) : (
             <div className="rounded-xl border border-[var(--line)] bg-white p-8 text-center">
-              <div className="eyebrow">Engine Merge Snapshot</div>
+              <div className="eyebrow">Combined Score Ready</div>
               <h2 className="mt-2 text-xl font-semibold">
-                MuseScore archive only (.mscz)
+                MuseScore project file (.mscz)
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-[var(--ink-2)]">
-                This commit was produced by an automatic 3-way merge on the
-                server. Open the merged <code>.mscz</code> in MuseScore 4 and
-                push a commit to refresh the browser MusicXML preview.
+                This version was created by automatically combining two drafts.
+                Download and open the combined score in MuseScore 4, then save a
+                new version to update the browser sheet music preview.
               </p>
               {nativeFile && (
                 <a
@@ -639,8 +651,8 @@ export default function ScoreView({
                 <span>{authorLabel}</span>
               </dd>
 
-              <dt className="font-mono text-[11px] font-medium uppercase text-[var(--ink-3)]">
-                Branch
+              <dt className="text-[11px] font-medium uppercase text-[var(--ink-3)]">
+                Draft
               </dt>
               <dd>
                 <span className="pill">
@@ -648,68 +660,81 @@ export default function ScoreView({
                     className="inline-block h-2 w-2 rounded-full"
                     style={{ backgroundColor: branchColor(branch) }}
                   />
-                  {branch}
+                  {displayBranch(branch)}
                 </span>
               </dd>
 
-              <dt className="font-mono text-[11px] font-medium uppercase text-[var(--ink-3)]">
-                Commit
+              <dt className="text-[11px] font-medium uppercase text-[var(--ink-3)]">
+                Saved
               </dt>
-              <dd className="flex items-center gap-2">
-                <span className="hash">{commit.shortHash}</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    navigator.clipboard?.writeText(commit.hash);
-                    onToast("Copied full commit hash.");
-                  }}
-                  className="font-mono text-[11px] text-secondary hover:underline"
-                >
-                  Copy
-                </button>
+              <dd className="text-xs text-[var(--ink-2)]">
+                {fmtDay(commit.createdAt)}, {fmtTime(commit.createdAt)}
               </dd>
 
-              <dt className="font-mono text-[11px] font-medium uppercase text-[var(--ink-3)]">
-                Parents
+              <dt className="text-[11px] font-medium uppercase text-[var(--ink-3)]">
+                Previous
               </dt>
               <dd className="flex flex-wrap gap-1.5">
                 {commit.parents.length === 0 ? (
                   <span className="text-xs text-[var(--ink-2)]">
-                    none (initial commit)
+                    First version
                   </span>
                 ) : (
-                  commit.parents.map((p) => (
+                  commit.parents.map((p, idx) => (
                     <button
                       key={p}
                       type="button"
                       onClick={() => onOpenCommit(p)}
-                      className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-xs hover:border-primary hover:text-secondary"
+                      className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 text-xs hover:border-primary hover:text-secondary"
                     >
-                      {p.slice(0, 7)}
+                      {commit.parents.length > 1
+                        ? idx === 0
+                          ? "Base version"
+                          : "Combined draft"
+                        : "Open previous"}
                     </button>
                   ))
                 )}
-              </dd>
-
-              <dt className="font-mono text-[11px] font-medium uppercase text-[var(--ink-3)]">
-                When
-              </dt>
-              <dd className="text-xs text-[var(--ink-2)]">
-                {fmtDay(commit.createdAt)}, {fmtTime(commit.createdAt)}
               </dd>
             </dl>
 
             {commit.aiSummary && (
               <div className="aibox mt-4">
-                <div className="eyebrow mb-1">AI Commit Summary</div>
+                <div className="eyebrow mb-1">Summary of Changes</div>
                 <p className="text-xs leading-relaxed">{commit.aiSummary}</p>
               </div>
             )}
+
+            <details className="mt-4 border-t border-[var(--line-2)] pt-3 text-xs text-[var(--ink-3)]">
+              <summary className="cursor-pointer select-none font-medium hover:text-[var(--ink)]">
+                Technical details
+              </summary>
+              <div className="mt-2 space-y-1.5 font-mono text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span>Version ID: {commit.shortHash}</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      navigator.clipboard?.writeText(commit.hash);
+                      onToast("Copied full version ID.");
+                    }}
+                    className="text-secondary hover:underline"
+                  >
+                    Copy full ID
+                  </button>
+                </div>
+                {commit.parents.length > 0 && (
+                  <div>
+                    Parent IDs: {commit.parents.map((p) => p.slice(0, 7)).join(", ")}
+                  </div>
+                )}
+              </div>
+            </details>
           </div>
 
           <div className="rounded-xl border border-[var(--line)] bg-white">
             <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-3">
-              <h2 className="text-sm font-semibold">Snapshot Files</h2>
+              <h2 className="text-sm font-semibold">Files in this Version</h2>
               <span className="font-mono text-xs text-[var(--ink-3)]">
                 {commit.files.length}
               </span>
@@ -721,13 +746,13 @@ export default function ScoreView({
                   className="flex items-center justify-between gap-2 px-4 py-2.5 text-xs"
                 >
                   <div className="min-w-0">
-                    <div className="truncate font-mono font-medium text-[var(--ink)]">
+                    <div className="truncate font-medium text-[var(--ink)]">
                       {f.path}
                     </div>
                     <div className="mt-0.5 flex items-center gap-2 text-[11px] text-[var(--ink-3)]">
-                      <span>{f.format}</span>
+                      <span>{formatFileRole(f.role)}</span>
                       <span>·</span>
-                      <span>{f.role}</span>
+                      <span>{formatFileFormat(f.format)}</span>
                       <span>·</span>
                       <span>{fmtBytes(f.size)}</span>
                     </div>

@@ -90,11 +90,19 @@ export async function commitDiff(
   if (!sb) return reply("unavailable");
 
   const diff = await diffSnapshots(engine, sb, sh, ENGINE_TIMEOUT_MS);
-  if (!diff?.ok) return reply("unavailable");
+  if (!diff?.ok) {
+    if (diff) console.warn("[commitDiff] engine diff failed:", { projectId, hash, reason: diff.reason, code: diff.code, message: diff.message });
+    return reply("unavailable");
+  }
 
   const primary = primaryOf(headTree)!;
-  const bytes = await download(primary.storagePath).catch(() => undefined);
-  const outline = bytes ? readMusicXml(bytes) : null;
+  const parentPrimary = primaryOf(parentTree);
+  const readOutline = async (file: typeof primary | null) => {
+    if (!file || file.format !== "MUSICXML") return null;
+    const bytes = await download(file.storagePath).catch(() => undefined);
+    return bytes ? readMusicXml(bytes) : null;
+  };
+  const outline = (await readOutline(primary)) ?? (await readOutline(parentPrimary));
   const names = outline ? staffNames(outline) : [];
   const changes = diff.value.changes.map((c) => ({
     ...c,

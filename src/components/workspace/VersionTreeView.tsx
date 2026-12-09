@@ -8,6 +8,7 @@ import {
   type CommitSummary,
 } from "@/lib/ui/api";
 import { avatarInfo, branchColor, fmtShortDate } from "@/lib/ui/format";
+import { displayBranch } from "@/lib/ui/copy";
 
 type TreeNode = CommitSummary & {
   branch: string;
@@ -206,7 +207,7 @@ export default function VersionTreeView({
   const selectedNode = selectedHash ? nodeMap.get(selectedHash) ?? null : null;
   const qLower = query.trim().toLowerCase();
   const zoomMode =
-    view.k < 0.55 ? "overview" : view.k < 1.1 ? "branches" : "detail";
+    view.k < 0.55 ? "overview" : view.k < 1.1 ? "drafts" : "detail";
 
   if (loading) {
     return (
@@ -226,10 +227,10 @@ export default function VersionTreeView({
     return (
       <div className="rounded-xl border border-[var(--line)] bg-white p-10 text-center">
         <p className="font-display text-lg font-semibold">
-          No commits to graph yet
+          No saved versions yet
         </p>
         <p className="mt-1 text-sm text-[var(--ink-2)]">
-          Push your first score commit to see the interactive branch graph.
+          Save your first score version to see the visual timeline of your piece.
         </p>
       </div>
     );
@@ -242,9 +243,9 @@ export default function VersionTreeView({
     <div className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="eyebrow">Every version of the project</div>
+          <div className="eyebrow">Every version of the piece</div>
           <h1 className="mt-1 text-3xl font-bold text-[var(--ink)]">
-            Version tree
+            Version Map
           </h1>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -260,7 +261,7 @@ export default function VersionTreeView({
                 className="inline-block h-2 w-2 rounded-full"
                 style={{ backgroundColor: branchColor(b.name) }}
               />
-              {b.name}
+              {displayBranch(b.name)}
             </button>
           ))}
         </div>
@@ -271,11 +272,11 @@ export default function VersionTreeView({
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search by message, author, branch, or hash..."
+          placeholder="Search by note, collaborator, or draft..."
           className="h-9 w-72 rounded-md border border-[var(--line)] bg-white px-3 text-sm outline-none focus:border-primary"
         />
         <span className="text-xs text-[var(--ink-3)]">
-          Drag to pan, scroll to zoom, click a node to inspect.
+          Drag to pan, scroll to zoom, click any version to inspect.
         </span>
       </div>
 
@@ -344,7 +345,7 @@ export default function VersionTreeView({
                       fill: branchColor(b.name),
                     }}
                   >
-                    {b.name}
+                    {displayBranch(b.name)}
                   </text>
                 </g>
               );
@@ -383,10 +384,10 @@ export default function VersionTreeView({
               const y = Y0 + n.lane * LANE_H;
               const isHead = activeBranches.some((b) => b.headHash === n.hash);
               const isSel = selectedHash === n.hash;
-              const authorName = n.author?.username ?? "deleted";
+              const authorName = n.author?.username ?? "Former member";
               const hit =
                 !qLower ||
-                `${n.message} ${n.shortHash} ${authorName} ${n.branch}`
+                `${n.message} ${n.shortHash} ${authorName} ${n.branch} ${displayBranch(n.branch)}`
                   .toLowerCase()
                   .includes(qLower);
               const [l0, l1] = wrapTitle(n.message);
@@ -432,20 +433,20 @@ export default function VersionTreeView({
                         letterSpacing: "0.06em",
                       }}
                     >
-                      HEAD
+                      LATEST
                     </text>
                   )}
 
-                  {zoomMode === "branches" && (
+                  {zoomMode === "drafts" && (
                     <text
                       y={28}
                       textAnchor="middle"
                       style={{
-                        font: "500 11px var(--font-mono), monospace",
+                        font: "500 10px var(--font-sans), sans-serif",
                         fill: "var(--ink-2)",
                       }}
                     >
-                      {n.shortHash}
+                      {fmtShortDate(n.createdAt)}
                     </text>
                   )}
 
@@ -488,8 +489,7 @@ export default function VersionTreeView({
                           fill: "var(--ink-3)",
                         }}
                       >
-                        {n.shortHash} · {authorName} ·{" "}
-                        {fmtShortDate(n.createdAt)}
+                        {authorName} · {fmtShortDate(n.createdAt)}
                       </text>
                     </g>
                   )}
@@ -531,7 +531,7 @@ export default function VersionTreeView({
         {selectedNode && (
           <div className="absolute right-3 top-3 max-h-[calc(100%-24px)] w-80 overflow-y-auto rounded-xl border border-[var(--line)] bg-white p-4 shadow-xl">
             <div className="flex items-center justify-between gap-2">
-              <div className="eyebrow">Commit {selectedNode.shortHash}</div>
+              <div className="eyebrow">Saved Version</div>
               <button
                 type="button"
                 onClick={() => setSelectedHash(null)}
@@ -549,11 +549,11 @@ export default function VersionTreeView({
                   className="inline-block h-2 w-2 rounded-full"
                   style={{ backgroundColor: branchColor(selectedNode.branch) }}
                 />
-                {selectedNode.branch}
+                {displayBranch(selectedNode.branch)}
               </span>
               {selectedNode.parents.length > 1 && (
-                <span className="rounded bg-[var(--brass-soft)] px-2 py-0.5 font-mono text-[10px] text-[var(--brass)]">
-                  merge
+                <span className="rounded bg-[var(--brass-soft)] px-2 py-0.5 text-[10px] font-semibold text-[var(--brass)]">
+                  Combined
                 </span>
               )}
             </div>
@@ -562,16 +562,16 @@ export default function VersionTreeView({
                 className="inline-grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold text-white"
                 style={{
                   backgroundColor: avatarInfo(
-                    selectedNode.author?.username ?? "deleted",
+                    selectedNode.author?.username ?? "Former member",
                   ).bg,
                 }}
               >
                 {
-                  avatarInfo(selectedNode.author?.username ?? "deleted")
+                  avatarInfo(selectedNode.author?.username ?? "Former member")
                     .initials
                 }
               </span>
-              <span>{selectedNode.author?.username ?? "deleted"}</span>
+              <span>{selectedNode.author?.username ?? "Former member"}</span>
               <span>·</span>
               <span>{fmtShortDate(selectedNode.createdAt)}</span>
             </div>
@@ -592,7 +592,7 @@ export default function VersionTreeView({
                     }
                     className="rounded-md border border-[var(--line)] px-3 py-1.5 text-xs font-medium hover:border-primary"
                   >
-                    Open PR → main
+                    Propose combining → Main Score
                   </button>
                 )}
             </div>

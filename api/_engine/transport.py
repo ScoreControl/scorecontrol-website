@@ -101,6 +101,13 @@ def download(url: str, directory: Path, name: str) -> Path:
     return path
 
 
+def download_musicxml(url: str, directory: Path, stem: str) -> Path:
+    """Downloads a MusicXML score and gives it the .mxl or .musicxml suffix matching its bytes."""
+    raw = download(url, directory, f"{stem}.score")
+    ext = ".mxl" if zipfile.is_zipfile(raw) else ".musicxml"
+    return raw.rename(directory / f"{stem}{ext}")
+
+
 def download_native(url: str, directory: Path, stem: str) -> Path:
     """Downloads a MuseScore native score and gives it the .mscz or .mscx suffix matching its bytes."""
     raw = download(url, directory, f"{stem}.native")

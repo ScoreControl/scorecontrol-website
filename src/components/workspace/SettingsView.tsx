@@ -57,8 +57,9 @@ export default function SettingsView({
   async function handleDelete(event: FormEvent) {
     event.preventDefault();
     if (deleting || !isOwner) return;
-    if (deleteSlug.trim() !== project.slug) {
-      setDeleteError(`Type "${project.slug}" to confirm deletion.`);
+    const typed = deleteSlug.trim();
+    if (typed !== project.name && typed !== project.slug) {
+      setDeleteError(`Type "${project.name}" to confirm deletion.`);
       return;
     }
     setDeleting(true);
@@ -81,7 +82,7 @@ export default function SettingsView({
   return (
     <div className="mx-auto max-w-2xl space-y-6">
       <div>
-        <div className="eyebrow">Repository configuration</div>
+        <div className="eyebrow">Project configuration</div>
         <h1 className="mt-1 text-3xl font-bold text-[var(--ink)]">Settings</h1>
       </div>
 
@@ -135,8 +136,8 @@ export default function SettingsView({
             Delete Project
           </h2>
           <p className="mt-1 text-sm text-[var(--ink-2)]">
-            Permanently delete this project, all branches, commits, pull
-            requests, and stored score files.
+            Permanently delete this project, all drafts, saved versions, merge
+            proposals, and score files.
           </p>
           <form
             onSubmit={handleDelete}
@@ -144,10 +145,10 @@ export default function SettingsView({
           >
             <input
               type="text"
-              placeholder={`Type "${project.slug}" to confirm`}
+              placeholder={`Type "${project.name}" to confirm`}
               value={deleteSlug}
               onChange={(e) => setDeleteSlug(e.target.value)}
-              className="h-10 flex-1 rounded-md border border-[var(--line)] px-3 font-mono text-xs outline-none focus:border-[var(--del)]"
+              className="h-10 flex-1 rounded-md border border-[var(--line)] px-3 text-xs outline-none focus:border-[var(--del)]"
             />
             <button
               type="submit"

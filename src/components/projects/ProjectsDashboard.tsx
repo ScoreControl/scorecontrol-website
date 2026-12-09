@@ -10,6 +10,7 @@ import {
   type Project,
 } from "@/lib/ui/api";
 import { branchColor, fmtShortDate } from "@/lib/ui/format";
+import { displayBranch, formatRole } from "@/lib/ui/copy";
 import type { NavUser } from "@/app/components/NavbarUserMenu";
 
 type ProjectWithHead = Project & { head: Branch };
@@ -158,7 +159,7 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
               disabled={claimingUsername}
               className="h-9 rounded-md bg-secondary px-3 text-xs font-semibold text-white hover:bg-secondary/90 disabled:opacity-60"
             >
-              {claimingUsername ? "Saving..." : "Claim"}
+              {claimingUsername ? "Saving..." : "Save Username"}
             </button>
           </div>
         </form>
@@ -224,8 +225,8 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
           </p>
           <p className="mt-1 text-sm text-[var(--ink-2)]">
             {projects.length === 0
-              ? "Create a project to start tracking MusicXML and MuseScore revisions."
-              : "Try clearing your search query."}
+              ? "Create a project to start saving versions and comparing arrangements."
+              : "Try clearing your search."}
           </p>
           {projects.length === 0 && (
             <button
@@ -250,12 +251,9 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
                   <h2 className="text-lg font-semibold text-[var(--ink)] group-hover:text-secondary">
                     {project.name}
                   </h2>
-                  <span className="rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-2.5 py-0.5 font-mono text-[11px] font-medium uppercase text-[var(--ink-2)]">
-                    {project.role}
+                  <span className="rounded-full border border-[var(--line)] bg-[var(--surface-2)] px-2.5 py-0.5 font-mono text-[11px] font-medium text-[var(--ink-2)]">
+                    {formatRole(project.role)}
                   </span>
-                </div>
-                <div className="mt-1 font-mono text-xs text-[var(--ink-3)]">
-                  {project.slug}
                 </div>
                 {project.description && (
                   <p className="mt-2.5 line-clamp-2 text-sm text-[var(--ink-2)]">
@@ -271,14 +269,14 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
                       className="inline-block h-2 w-2 rounded-full"
                       style={{ backgroundColor: branchColor(project.head.name) }}
                     />
-                    {project.head.name}
+                    {displayBranch(project.head.name)}
                   </span>
                   <span className="font-mono text-[11px] text-[var(--ink-3)]">
                     {fmtShortDate(project.createdAt)}
                   </span>
                 </div>
                 <p className="mt-2 truncate text-xs text-[var(--ink-2)]">
-                  {project.head.headMessage ?? "Empty branch — awaiting first commit"}
+                  {project.head.headMessage ?? "No versions saved yet"}
                 </p>
               </div>
             </Link>
@@ -296,7 +294,7 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
           <div className="w-full max-w-lg rounded-xl border border-[var(--line)] bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-[var(--line)] px-5 py-4">
               <div>
-                <div className="eyebrow">Repository</div>
+                <div className="eyebrow">Score Project</div>
                 <h2 id="new-project-title" className="text-xl font-bold">
                   New Score Project
                 </h2>
@@ -352,7 +350,7 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
                   htmlFor="proj-format"
                   className="mb-1.5 block text-xs font-semibold text-[var(--ink)]"
                 >
-                  Primary Score Format
+                  Preferred Score Format
                 </label>
                 <select
                   id="proj-format"
@@ -362,12 +360,12 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
                       e.target.value as "MUSICXML" | "MSCZ" | "MXL" | "MSCX",
                     )
                   }
-                  className="h-10 w-full rounded-md border border-[var(--line)] bg-white px-3 font-mono text-xs outline-none focus:border-primary"
+                  className="h-10 w-full rounded-md border border-[var(--line)] bg-white px-3 text-xs outline-none focus:border-primary"
                 >
-                  <option value="MUSICXML">MUSICXML (.musicxml)</option>
-                  <option value="MXL">MXL (Compressed MusicXML)</option>
-                  <option value="MSCZ">MSCZ (MuseScore 4)</option>
-                  <option value="MSCX">MSCX (Uncompressed MuseScore)</option>
+                  <option value="MUSICXML">MusicXML (.musicxml)</option>
+                  <option value="MXL">Compressed MusicXML (.mxl)</option>
+                  <option value="MSCZ">MuseScore 4 (.mscz)</option>
+                  <option value="MSCX">MuseScore Uncompressed (.mscx)</option>
                 </select>
               </div>
 

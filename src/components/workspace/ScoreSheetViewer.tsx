@@ -29,7 +29,7 @@ function fetchScoreBlob(projectId: string, sha256: string): Promise<Blob> {
   const promise = fetch(`/api/projects/${projectId}/blobs/${sha256}`, {
     credentials: "same-origin",
   }).then(async (res) => {
-    if (!res.ok) throw new Error(`Could not load score (${res.status})`);
+    if (!res.ok) throw new Error("Could not load the sheet music file.");
     return res.blob();
   });
   blobCache.set(key, promise);
@@ -492,7 +492,7 @@ export default function ScoreSheetViewer({
         setError(
           err instanceof Error
             ? err.message
-            : "Could not render this MusicXML score.",
+            : "Could not display this sheet music file.",
         );
         setRendering(false);
       }
@@ -732,9 +732,9 @@ export default function ScoreSheetViewer({
 
   const rangeLabel =
     effectiveFrom !== undefined && effectiveTo !== undefined
-      ? `m.${effectiveFrom}–${effectiveTo}${totalMeasures > 0 ? ` of ${totalMeasures}` : ""}`
+      ? `Bars ${effectiveFrom}–${effectiveTo}${totalMeasures > 0 ? ` of ${totalMeasures}` : ""}`
       : meta
-        ? `${meta.measures} measure${meta.measures === 1 ? "" : "s"}`
+        ? `${meta.measures} bar${meta.measures === 1 ? "" : "s"}`
         : null;
 
   const showPagination =
@@ -812,7 +812,7 @@ export default function ScoreSheetViewer({
               )}
               {playingMeasure !== null && (
                 <span className="ml-0.5 text-[11px] font-semibold text-secondary">
-                  m.{playingMeasure}
+                  Bar {playingMeasure}
                 </span>
               )}
             </div>
@@ -853,8 +853,8 @@ export default function ScoreSheetViewer({
               {pageSizeMode === 0
                 ? `All ${totalMeasures} bars`
                 : pageSizeMode === "auto"
-                  ? `Page ${safePage}${effectiveFrom && effectiveTo ? ` (m.${effectiveFrom}–${effectiveTo} of ${totalMeasures})` : ""}`
-                  : `Page ${safePage} / ${totalPages} (m.${effectiveFrom}–${effectiveTo})`}
+                  ? `Page ${safePage}${effectiveFrom && effectiveTo ? ` (Bars ${effectiveFrom}–${effectiveTo} of ${totalMeasures})` : ""}`
+                  : `Page ${safePage} / ${totalPages} (Bars ${effectiveFrom}–${effectiveTo})`}
             </span>
             <button
               type="button"
@@ -899,15 +899,15 @@ export default function ScoreSheetViewer({
 
       {error ? (
         <div className="p-6 text-sm text-[var(--del)]">
-          <p className="font-semibold">Unable to render sheet music</p>
+          <p className="font-semibold">Unable to display sheet music</p>
           <p className="mt-1 text-xs">{error}</p>
         </div>
       ) : (
         <div ref={viewerWrapRef} className="relative overflow-x-auto bg-white p-3">
           {rendering && (
-            <div className="flex items-center gap-2 py-6 pl-2 font-mono text-xs text-[var(--ink-3)]">
+            <div className="flex items-center gap-2 py-6 pl-2 text-xs text-[var(--ink-3)]">
               <span className="inline-block h-3 w-3 animate-spin rounded-full border-2 border-secondary border-t-transparent" />
-              Rendering sheet music...
+              Loading sheet music...
             </div>
           )}
           <div

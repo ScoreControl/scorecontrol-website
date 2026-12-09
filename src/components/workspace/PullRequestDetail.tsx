@@ -19,6 +19,13 @@ import {
   formatDiffAsText,
   groupChangesByMeasureRange,
 } from "@/lib/ui/diffRanges";
+import {
+  displayBranch,
+  formatBarRange,
+  formatBasis,
+  formatLayer,
+  formatPullStatus,
+} from "@/lib/ui/copy";
 import ScoreSheetViewer from "./ScoreSheetViewer";
 
 type LayerBucket = { label: string; items: unknown[] };
@@ -274,7 +281,7 @@ export default function PullRequestDetail({
           setError(
             err instanceof ApiClientError
               ? err.message
-              : "Could not load pull request.",
+              : "Could not load merge proposal.",
           );
           setLoadedKey(fetchKey);
         }
@@ -336,8 +343,8 @@ export default function PullRequestDetail({
       setResolutions({});
       onToast(
         hasChoices
-          ? "Conflicts resolved and pull request merged."
-          : "Pull request merged cleanly.",
+          ? "Choices applied and drafts combined."
+          : "Drafts combined cleanly.",
       );
       onMerged();
     } catch (err) {
@@ -348,7 +355,7 @@ export default function PullRequestDetail({
         if (refreshed) setPr(refreshed.pullRequest);
         setSelectedConflictIdx(0);
         setMergeError(
-          "Automatic 3-way merge found conflicts. Choose which version to keep for each conflict below, then click Apply Resolutions & Merge.",
+          "Both drafts edited some of the same bars. Pick which version to keep for each overlap below, then click Combine with My Choices.",
         );
       } else if (
         err instanceof ApiClientError &&
@@ -357,7 +364,7 @@ export default function PullRequestDetail({
         setManualMergeMsg(err.message);
       } else {
         setMergeError(
-          err instanceof ApiClientError ? err.message : "Merge failed.",
+          err instanceof ApiClientError ? err.message : "Could not combine drafts.",
         );
       }
     } finally {
@@ -380,15 +387,15 @@ export default function PullRequestDetail({
       setPr(res.pullRequest);
       onToast(
         nextStatus === "closed"
-          ? "Pull request closed."
-          : "Pull request reopened.",
+          ? "Proposal closed."
+          : "Proposal reopened.",
       );
       onMerged();
     } catch (err) {
       onToast(
         err instanceof ApiClientError
           ? err.message
-          : "Could not update pull request.",
+          : "Could not update proposal.",
       );
     } finally {
       setUpdatingStatus(false);
@@ -436,10 +443,10 @@ export default function PullRequestDetail({
   const diffTextOutput = useMemo(
     () =>
       formatDiffAsText(changedRanges, {
-        fromLabel: `Base (${changes?.baseHash?.slice(0, 7) ?? "base"})`,
-        toLabel: `Source (${changes?.headHash?.slice(0, 7) ?? "source"})`,
+        fromLabel: `Original (${displayBranch(pr?.target)})`,
+        toLabel: `Proposed (${displayBranch(pr?.source)})`,
       }),
-    [changedRanges, changes?.baseHash, changes?.headHash],
+    [changedRanges, pr?.target, pr?.source],
   );
 
   const conflicts: PullConflict[] = useMemo(() => pr?.conflicts ?? [], [pr]);
@@ -463,9 +470,9 @@ export default function PullRequestDetail({
         <span className="inline-block h-7 w-7 animate-spin rounded-full border-[3px] border-secondary border-t-transparent" />
         <div>
           <div className="text-sm font-semibold text-[var(--ink)]">
-            Loading pull request &amp; computing musical diff...
+            Loading proposal &amp; comparing bars...
           </div>
-          <div className="mt-0.5 font-mono text-xs text-[var(--ink-3)]">
+          <div className="mt-0.5 text-xs text-[var(--ink-3)]">
             Large multi-part scores may take several seconds
           </div>
         </div>
@@ -481,10 +488,10 @@ export default function PullRequestDetail({
           onClick={onBack}
           className="rounded-md border border-[var(--line)] bg-white px-3 py-1.5 text-sm font-medium"
         >
-          ← Back to Pull Requests
+          ← Back to Proposals
         </button>
         <div className="rounded-xl border border-[var(--del)]/30 bg-[var(--del-bg)] p-5 text-sm text-[var(--del)]">
-          {error || "Pull request not found."}
+          {error || "Proposal not found."}
         </div>
       </div>
     );
@@ -518,6 +525,11 @@ export default function PullRequestDetail({
     setResolutions(next);
   }
 
+  const targetLabel = displayBranch(pr.target);
+  const sourceLabel = displayBranch(pr.source);
+  const choiceLabel = (choice: "ours" | "theirs" | "base") =>
+    choice === "ours" ? targetLabel : choice === "theirs" ? sourceLabel : "Original";
+
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-start justify-between gap-4">
@@ -525,16 +537,16 @@ export default function PullRequestDetail({
           <button
             type="button"
             onClick={onBack}
-            className="mb-2 font-mono text-xs text-[var(--ink-2)] hover:text-secondary hover:underline"
+            className="mb-2 text-xs font-medium text-[var(--ink-2)] hover:text-secondary hover:underline"
           >
-            ← All Pull Requests
+            ← All Proposals
           </button>
           <div className="flex flex-wrap items-center gap-2.5">
             <h1 className="text-2xl font-bold text-[var(--ink)] sm:text-3xl">
               #{pr.number} {pr.title}
             </h1>
             <span
-              className={`rounded-full px-2.5 py-0.5 font-mono text-xs font-semibold uppercase ${
+              className={`rounded-full px-2.5 py-0.5 text-xs font-semibold ${
                 pr.status === "open"
                   ? "bg-[var(--add-bg)] text-[var(--add)]"
                   : pr.status === "merged"
@@ -542,7 +554,7 @@ export default function PullRequestDetail({
                     : "bg-[var(--surface-2)] text-[var(--ink-2)]"
               }`}
             >
-              {pr.status}
+              {formatPullStatus(pr.status)}
             </span>
           </div>
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-[var(--ink-2)]">
@@ -551,7 +563,7 @@ export default function PullRequestDetail({
                 className="inline-block h-2 w-2 rounded-full"
                 style={{ backgroundColor: branchColor(pr.source ?? "deleted") }}
               />
-              {pr.source ?? "deleted"}
+              {sourceLabel}
             </span>
             <span>→</span>
             <span className="pill">
@@ -559,7 +571,7 @@ export default function PullRequestDetail({
                 className="inline-block h-2 w-2 rounded-full"
                 style={{ backgroundColor: branchColor(pr.target ?? "deleted") }}
               />
-              {pr.target ?? "deleted"}
+              {targetLabel}
             </span>
             <span>· Opened {fmtShortDate(pr.createdAt)}</span>
           </div>
@@ -578,7 +590,7 @@ export default function PullRequestDetail({
               disabled={updatingStatus}
               className="rounded-md border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold hover:border-primary"
             >
-              {pr.status === "open" ? "Close PR" : "Reopen PR"}
+              {pr.status === "open" ? "Close Proposal" : "Reopen Proposal"}
             </button>
           )}
           {pr.status === "open" && hasRole(role, "editor") && (
@@ -588,7 +600,7 @@ export default function PullRequestDetail({
               disabled={merging}
               className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90 disabled:opacity-60"
             >
-              {merging ? "Merging..." : "Merge Pull Request"}
+              {merging ? "Combining..." : "Combine Drafts"}
             </button>
           )}
         </div>
@@ -602,19 +614,19 @@ export default function PullRequestDetail({
             </div>
             <div>
               <h2 className="text-xl font-bold text-[var(--ink)]">
-                Merge complete
+                Drafts combined
               </h2>
               <p className="mt-1 text-sm text-[var(--ink-2)]">
-                Created{" "}
-                <span className="hash">{mergeResult.commit.shortHash}</span> (
-                {mergeResult.fastForward ? "fast-forward" : "3-way merge"}).
+                {mergeResult.fastForward
+                  ? `${targetLabel} was updated cleanly with the latest changes from ${sourceLabel}.`
+                  : `Changes from both ${targetLabel} and ${sourceLabel} were combined into a new saved version.`}
               </p>
               <button
                 type="button"
                 onClick={() => onOpenCommit(mergeResult.commit.hash)}
                 className="mt-3 rounded-md bg-secondary px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-secondary/90"
               >
-                Open merged commit
+                Open combined score
               </button>
             </div>
           </div>
@@ -624,15 +636,14 @@ export default function PullRequestDetail({
       {pr.status === "merged" && !mergeResult && pr.mergeCommitHash && (
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-white px-5 py-4">
           <div className="text-sm">
-            Merged into <strong>{pr.target}</strong> at commit{" "}
-            <span className="hash">{pr.mergeCommitHash.slice(0, 7)}</span>.
+            Combined into <strong>{targetLabel}</strong>.
           </div>
           <button
             type="button"
             onClick={() => onOpenCommit(pr.mergeCommitHash!)}
             className="rounded-md border border-[var(--line)] px-3 py-1.5 text-xs font-semibold hover:border-primary"
           >
-            Inspect merge commit
+            Open combined score
           </button>
         </div>
       )}
@@ -645,12 +656,12 @@ export default function PullRequestDetail({
 
       {manualMergeMsg && (
         <div className="rounded-xl border border-[var(--conf)]/40 bg-[var(--conf-bg)] p-5">
-          <div className="eyebrow">Manual Merge Required</div>
+          <div className="eyebrow">Combine in MuseScore</div>
           <p className="mt-1 text-sm text-[var(--ink)]">{manualMergeMsg}</p>
           <p className="mt-1 text-xs text-[var(--ink-2)]">
-            Automatic 3-way merging requires a native `.mscz` or `.mscx` file on
-            base, source, and target commits. Resolve in MuseScore 4 and commit
-            to {pr.source}.
+            Automatic combining requires a MuseScore project file (<code>.mscz</code> or{" "}
+            <code>.mscx</code>) on the original version and both drafts. Open the score in
+            MuseScore 4, apply the edits you want, and save a new version to {sourceLabel}.
           </p>
         </div>
       )}
@@ -659,21 +670,21 @@ export default function PullRequestDetail({
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="eyebrow">3-Way Merge Conflicts</div>
+              <div className="eyebrow">Overlapping Edits</div>
               <h2 className="text-xl font-bold text-[var(--ink)]">
-                {conflicts.length} conflict{conflicts.length === 1 ? "" : "s"}{" "}
-                detected
+                {conflicts.length} overlapping edit
+                {conflicts.length === 1 ? "" : "s"} to choose between
                 {canEdit && (
-                  <span className="ml-2 font-mono text-xs font-normal text-[var(--ink-2)]">
-                    ({resolvedCount}/{conflicts.length} resolved)
+                  <span className="ml-2 text-xs font-normal text-[var(--ink-2)]">
+                    ({resolvedCount}/{conflicts.length} chosen)
                   </span>
                 )}
               </h2>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               {hasPendingNotes && (
-                <span className="font-mono text-xs text-[var(--brass)]">
-                  Generating Claude AI conflict explanations...
+                <span className="text-xs text-[var(--brass)]">
+                  Writing plain-English explanations...
                 </span>
               )}
               <button
@@ -685,7 +696,7 @@ export default function PullRequestDetail({
                     : "border-[var(--line)] bg-white hover:border-primary"
                 }`}
               >
-                {showConflictText ? "Hide text diff" : "Text diff"}
+                {showConflictText ? "Hide text summary" : "Text summary"}
               </button>
               {canEdit && (
                 <>
@@ -695,7 +706,7 @@ export default function PullRequestDetail({
                     disabled={merging}
                     className="rounded-md border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-medium hover:border-primary disabled:opacity-50"
                   >
-                    Keep all Ours
+                    Keep all from {targetLabel}
                   </button>
                   <button
                     type="button"
@@ -703,7 +714,7 @@ export default function PullRequestDetail({
                     disabled={merging}
                     className="rounded-md border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-medium hover:border-primary disabled:opacity-50"
                   >
-                    Accept all Theirs
+                    Keep all from {sourceLabel}
                   </button>
                   <button
                     type="button"
@@ -712,8 +723,8 @@ export default function PullRequestDetail({
                     className="rounded-md bg-secondary px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-secondary/90 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {merging
-                      ? "Applying & Merging..."
-                      : `Apply Resolutions & Merge (${resolvedCount}/${conflicts.length})`}
+                      ? "Combining..."
+                      : `Combine with My Choices (${resolvedCount}/${conflicts.length})`}
                   </button>
                 </>
               )}
@@ -722,15 +733,15 @@ export default function PullRequestDetail({
 
           {showConflictText && (
             <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
-              <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 font-mono text-xs">
+              <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 text-xs">
                 <span className="font-semibold text-[var(--ink)]">
-                  Conflicts · Plain Text Output
+                  Overlapping Edits · Plain Text Summary
                 </span>
                 <button
                   type="button"
                   onClick={() => {
                     void navigator.clipboard.writeText(conflictsTextOutput);
-                    onToast("Copied conflict text diff.");
+                    onToast("Copied overlap summary.");
                   }}
                   className="rounded border border-[var(--line)] bg-white px-2.5 py-0.5 text-[11px] hover:border-secondary"
                 >
@@ -746,7 +757,7 @@ export default function PullRequestDetail({
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
             <aside className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
               <div className="border-b border-[var(--line)] px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--ink-2)]">
-                Conflicts ({conflicts.length})
+                Overlaps ({conflicts.length})
               </div>
               <div className="divide-y divide-[var(--line-2)]">
                 {conflicts.map((cf, idx) => {
@@ -771,11 +782,11 @@ export default function PullRequestDetail({
                       </span>
                       <div className="min-w-0 flex-1">
                         <div className="truncate">{cf.location}</div>
-                        <div className="mt-0.5 font-mono text-[10px] text-[var(--ink-3)]">
-                          {cf.layer}
-                          {cf.measure !== null ? ` · m.${cf.measure}` : ""}
-                          {cf.staff ? ` · ${cf.staff}` : ""}
-                          {chosen ? ` · ${chosen}` : ""}
+                        <div className="mt-0.5 text-[11px] text-[var(--ink-3)]">
+                          {formatLayer(cf.layer)}
+                          {cf.measure !== null ? ` · Bar ${cf.measure}` : ""}
+                          {cf.staff ? ` · Staff ${cf.staff}` : ""}
+                          {chosen ? ` · ${choiceLabel(chosen)}` : ""}
                         </div>
                       </div>
                     </button>
@@ -789,20 +800,20 @@ export default function PullRequestDetail({
                 <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-2)] pb-3">
                   <div>
                     <div className="eyebrow">
-                      Conflict {selectedConflictIdx + 1} of {conflicts.length} ·{" "}
-                      {activeConflict.layer}
+                      Overlap {selectedConflictIdx + 1} of {conflicts.length} ·{" "}
+                      {formatLayer(activeConflict.layer)}
                     </div>
                     <h3 className="mt-0.5 text-lg font-bold">
                       {activeConflict.location}
                     </h3>
                   </div>
                   {resolutions[activeConflict.key] ? (
-                    <span className="rounded bg-[var(--add-bg)] px-2.5 py-1 font-mono text-[11px] font-semibold uppercase text-[var(--add)]">
-                      ✓ {resolutions[activeConflict.key]}
+                    <span className="rounded bg-[var(--add-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--add)]">
+                      ✓ Keeping {choiceLabel(resolutions[activeConflict.key])}
                     </span>
                   ) : (
-                    <span className="rounded bg-[var(--conf-bg)] px-2.5 py-1 font-mono text-[11px] font-semibold text-[var(--conf)]">
-                      NEEDS DECISION
+                    <span className="rounded bg-[var(--conf-bg)] px-2.5 py-1 text-[11px] font-semibold text-[var(--conf)]">
+                      Needs your choice
                     </span>
                   )}
                 </div>
@@ -815,15 +826,19 @@ export default function PullRequestDetail({
                   <div className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="eyebrow">
-                        Visual Measure Range · m.
-                        {Math.max(1, activeConflictRange.from - 1)}–
-                        {activeConflictRange.to + 1} (conflicts in{" "}
-                        {activeConflictRange.from === activeConflictRange.to
-                          ? `m.${activeConflictRange.from}`
-                          : `m.${activeConflictRange.from}–${activeConflictRange.to}`}
+                        Sheet Music Preview ·{" "}
+                        {formatBarRange(
+                          Math.max(1, activeConflictRange.from - 1),
+                          activeConflictRange.to + 1,
+                        )}{" "}
+                        (overlap in{" "}
+                        {formatBarRange(
+                          activeConflictRange.from,
+                          activeConflictRange.to,
+                        )}
                         )
                       </div>
-                      <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 font-mono text-xs">
+                      <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 text-xs">
                         <button
                           type="button"
                           onClick={() => setConflictSide("ours")}
@@ -833,7 +848,7 @@ export default function PullRequestDetail({
                               : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                           }`}
                         >
-                          Ours ({pr.target ?? "target"})
+                          {targetLabel}
                         </button>
                         <button
                           type="button"
@@ -844,7 +859,7 @@ export default function PullRequestDetail({
                               : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                           }`}
                         >
-                          Theirs ({pr.source ?? "source"})
+                          {sourceLabel}
                         </button>
                       </div>
                     </div>
@@ -869,8 +884,8 @@ export default function PullRequestDetail({
                     [
                       {
                         choice: "base" as const,
-                        label: "Base (ancestor)",
-                        btnLabel: "Keep Base",
+                        label: "Original (before both)",
+                        btnLabel: "Keep Original",
                         value: activeConflict.base,
                         border: "border-[var(--line)]",
                         bg: "bg-[var(--surface-2)]",
@@ -878,8 +893,8 @@ export default function PullRequestDetail({
                       },
                       {
                         choice: "ours" as const,
-                        label: `Ours (${pr.target ?? "target"})`,
-                        btnLabel: "Keep Ours",
+                        label: targetLabel,
+                        btnLabel: `Keep ${targetLabel}`,
                         value: activeConflict.ours,
                         border: "border-[var(--del)]/30",
                         bg: "bg-[var(--del-bg)]/40",
@@ -887,8 +902,8 @@ export default function PullRequestDetail({
                       },
                       {
                         choice: "theirs" as const,
-                        label: `Theirs (${pr.source ?? "source"})`,
-                        btnLabel: "Accept Theirs",
+                        label: sourceLabel,
+                        btnLabel: `Keep ${sourceLabel}`,
                         value: activeConflict.theirs,
                         border: "border-[var(--add)]/30",
                         bg: "bg-[var(--add-bg)]/40",
@@ -909,7 +924,7 @@ export default function PullRequestDetail({
                       >
                         <div>
                           <div
-                            className={`font-mono text-[11px] font-semibold uppercase ${opt.titleColor}`}
+                            className={`text-[11px] font-semibold uppercase ${opt.titleColor}`}
                           >
                             {opt.label}
                           </div>
@@ -929,7 +944,7 @@ export default function PullRequestDetail({
                                 : "border border-[var(--line)] bg-white text-[var(--ink)] hover:border-secondary hover:text-secondary"
                             }`}
                           >
-                            {selected ? `✓ Selected (${opt.choice})` : opt.btnLabel}
+                            {selected ? `✓ Selected` : opt.btnLabel}
                           </button>
                         )}
                       </div>
@@ -939,11 +954,11 @@ export default function PullRequestDetail({
 
                 <div className="aibox">
                   <div className="eyebrow mb-1">
-                    AI Conflict Note · advisory only
+                    AI Explanation
                   </div>
                   <p className="text-xs leading-relaxed">
                     {activeConflict.note ??
-                      "Waiting for Claude AI explanation..."}
+                      "Writing a plain-English explanation of this overlap..."}
                   </p>
                 </div>
               </div>
@@ -956,7 +971,7 @@ export default function PullRequestDetail({
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <div className="eyebrow">Semantic diff · musicdiff</div>
+              <div className="eyebrow">Measure-by-measure comparison</div>
               <h2 className="text-xl font-bold text-[var(--ink)]">
                 Score &amp; File Changes
               </h2>
@@ -972,7 +987,7 @@ export default function PullRequestDetail({
                     : "border-[var(--line)] bg-white"
                 }`}
               >
-                Changes by range
+                Changed bars
               </button>
               {canSplitPreview && (
                 <button
@@ -992,7 +1007,7 @@ export default function PullRequestDetail({
                       : "border-[var(--line)] bg-white"
                   }`}
                 >
-                  Score preview
+                  Sheet music view
                 </button>
               )}
               <button
@@ -1004,7 +1019,7 @@ export default function PullRequestDetail({
                     : "border-[var(--line)] bg-white"
                 }`}
               >
-                Text diff
+                Text summary
               </button>
             </div>
           </div>
@@ -1014,23 +1029,23 @@ export default function PullRequestDetail({
               {visibleChanges.length} musical change
               {visibleChanges.length === 1 ? "" : "s"}
             </span>
-            <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)]">
-              basis: {changes.score.basis}
+            <span className="rounded bg-[var(--surface-2)] px-2 py-0.5 text-[11px] text-[var(--ink-2)]">
+              {formatBasis(changes.score.basis)}
             </span>
             {(hiddenMeasureOps > 0 || showMeasureOps) && (
               <button
                 type="button"
                 onClick={() => setShowMeasureOps((s) => !s)}
-                className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 font-mono text-[11px] text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
+                className="rounded border border-[var(--line)] bg-[var(--surface-2)] px-2 py-0.5 text-[11px] text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
               >
                 {showMeasureOps
-                  ? "Hide measure-alignment ops"
-                  : `+ ${hiddenMeasureOps} measure-alignment ops hidden`}
+                  ? "Hide barline shifts"
+                  : `+ ${hiddenMeasureOps} barline shift${hiddenMeasureOps === 1 ? "" : "s"} hidden`}
               </button>
             )}
             {changes.score.truncated && (
-              <span className="rounded bg-[var(--conf-bg)] px-2 py-0.5 font-mono text-[11px] text-[var(--conf)]">
-                truncated
+              <span className="rounded bg-[var(--conf-bg)] px-2 py-0.5 text-[11px] text-[var(--conf)]">
+                Showing first 500 changes
               </span>
             )}
             {changes.files.added.map((f) => (
@@ -1061,15 +1076,15 @@ export default function PullRequestDetail({
 
           {diffMode === "text" ? (
             <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
-              <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 font-mono text-xs">
+              <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 text-xs">
                 <span className="font-semibold text-[var(--ink)]">
-                  Unified Musical Diff · Plain Text
+                  Change Summary · Plain Text
                 </span>
                 <button
                   type="button"
                   onClick={() => {
                     void navigator.clipboard.writeText(diffTextOutput);
-                    onToast("Copied diff text.");
+                    onToast("Copied change summary.");
                   }}
                   className="rounded border border-[var(--line)] bg-white px-2.5 py-0.5 text-[11px] hover:border-secondary"
                 >
@@ -1084,8 +1099,8 @@ export default function PullRequestDetail({
             <div className="space-y-3">
               {measureRangesOnly.length > 0 && (
                 <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-4 py-2.5 text-xs">
-                  <span className="mr-1 font-mono text-[11px] font-semibold uppercase text-[var(--ink-2)]">
-                    Changed ranges:
+                  <span className="mr-1 text-[11px] font-semibold uppercase text-[var(--ink-2)]">
+                    Changed bars:
                   </span>
                   {measureRangesOnly.map((r) => (
                     <button
@@ -1117,7 +1132,7 @@ export default function PullRequestDetail({
 
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--line)] bg-white px-3 py-2">
-                  <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 font-mono text-xs">
+                  <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 text-xs">
                     <button
                       type="button"
                       onClick={() => setDiffSide("base")}
@@ -1127,7 +1142,7 @@ export default function PullRequestDetail({
                           : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                       }`}
                     >
-                      − Base ({changes.baseHash?.slice(0, 7)})
+                      Original ({targetLabel})
                     </button>
                     <button
                       type="button"
@@ -1138,13 +1153,13 @@ export default function PullRequestDetail({
                           : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                       }`}
                     >
-                      + Source ({changes.headHash?.slice(0, 7)})
+                      Proposed ({sourceLabel})
                     </button>
                   </div>
-                  <span className="font-mono text-[11px] text-[var(--ink-3)]">
+                  <span className="text-[11px] text-[var(--ink-3)]">
                     {diffSide === "base"
-                      ? "Viewing base score (changed measures highlighted in red)"
-                      : "Viewing source score (changed measures highlighted in green)"}
+                      ? "Viewing original version (changed bars highlighted in red)"
+                      : `Viewing ${sourceLabel} (changed bars highlighted in green)`}
                   </span>
                 </div>
                 <ScoreSheetViewer
@@ -1169,14 +1184,14 @@ export default function PullRequestDetail({
           ) : changedRanges.length === 0 ? (
             <div className="rounded-xl border border-[var(--line)] bg-white p-6 text-sm text-[var(--ink-2)]">
               {changes.score.basis === "unavailable"
-                ? "Structural musical diff is unavailable for this pair (for example, missing MusicXML or unreachable diff engine)."
-                : "No structural musical differences detected between base and source."}
+                ? "Bar-by-bar comparison isn't available for these two drafts right now."
+                : `No notation differences found between ${targetLabel} and ${sourceLabel}.`}
             </div>
           ) : (
             <div className="grid grid-cols-1 gap-4 lg:grid-cols-[240px_minmax(0,1fr)]">
               <aside className="rounded-xl border border-[var(--line)] bg-white lg:sticky lg:top-20 lg:self-start">
                 <div className="flex items-center justify-between border-b border-[var(--line)] px-4 py-2.5 text-xs font-semibold">
-                  <span>Changed Ranges</span>
+                  <span>Changed Bars</span>
                   <span className="font-mono text-[var(--ink-3)]">
                     {changedRanges.length}
                   </span>
@@ -1222,8 +1237,8 @@ export default function PullRequestDetail({
                     key={group.id}
                     className="overflow-hidden rounded-xl border border-[var(--line)] bg-white"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--accent-soft)] px-4 py-2 font-mono text-xs font-semibold text-secondary">
-                      <span>@@ {group.label} @@</span>
+                    <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--accent-soft)] px-4 py-2 text-xs font-semibold text-secondary">
+                      <span>{group.label}</span>
                       <span className="text-[11px] font-normal text-[var(--ink-2)]">
                         {group.parts.join(", ")}
                       </span>
@@ -1231,13 +1246,13 @@ export default function PullRequestDetail({
                     <div className="divide-y divide-[var(--line-2)]">
                       {group.changes.map((ch, idx) => (
                         <div key={idx} className="text-xs">
-                          <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-2)] px-4 py-1.5 font-mono text-[11px] text-[var(--ink-2)]">
+                          <div className="flex flex-wrap items-center justify-between gap-2 bg-[var(--surface-2)] px-4 py-1.5 text-[11px] text-[var(--ink-2)]">
                             <span>
-                              {ch.measure ? `m.${ch.measure} · ` : ""}
+                              {ch.measure ? `Bar ${ch.measure} · ` : ""}
                               {ch.partName ??
                                 (ch.staff && ch.staff > 0
                                   ? `Staff ${ch.staff}`
-                                  : "All")}{" "}
+                                  : "All parts")}{" "}
                               · <strong className="text-[var(--ink)]">{ch.kind}</strong>
                             </span>
                             {ch.beat && <span>beat {ch.beat}</span>}
@@ -1265,15 +1280,15 @@ export default function PullRequestDetail({
 
           {(() => {
             const audioDiff = extractLayerBuckets(changes.score.audio, [
-              ["soundfont_changes", "Soundfonts & Presets"],
-              ["mixer_changes", "Mixer Levels, Mute & FX"],
+              ["soundfont_changes", "Sounds & Instruments"],
+              ["mixer_changes", "Mixer Levels, Mute & Effects"],
               ["track_changes", "Audio Tracks"],
-              ["global_changes", "Global Audio / Master Bus"],
+              ["global_changes", "Master Playback Settings"],
             ]);
             const metaDiff = extractLayerBuckets(changes.score.metadata, [
-              ["metadata_changes", "Score Metadata (<metaTag>)"],
-              ["part_changes", "Parts & Instruments"],
-              ["style_changes", "Engraving Style (score_style.mss)"],
+              ["metadata_changes", "Title & Score Information"],
+              ["part_changes", "Parts & Instrumentation"],
+              ["style_changes", "Page Layout & Engraving"],
               ["automation_changes", "Playback Automation"],
             ]);
             if (audioDiff.buckets.length === 0 && metaDiff.buckets.length === 0) {
@@ -1282,21 +1297,21 @@ export default function PullRequestDetail({
             return (
               <div className="space-y-3 pt-2">
                 <div>
-                  <div className="eyebrow">MuseScore Native Layers · .mscz / .mscx</div>
+                  <div className="eyebrow">MuseScore Project Details</div>
                   <h3 className="text-lg font-bold text-[var(--ink)]">
-                    Audio, Soundfonts &amp; Metadata Changes
+                    Playback, Instrumentation &amp; Page Layout Changes
                   </h3>
                 </div>
                 <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
                   <LayerDiffCard
-                    eyebrow="audiosettings.json"
-                    title="Audio, Soundfonts & Mixer"
+                    eyebrow="Playback & Mixer"
+                    title="Sounds, Instruments & Mixer"
                     buckets={audioDiff.buckets}
                     total={audioDiff.total}
                   />
                   <LayerDiffCard
-                    eyebrow="score metadata & style"
-                    title="Metadata, Instruments & Engraving Style"
+                    eyebrow="Score Info & Layout"
+                    title="Score Info, Parts & Engraving Style"
                     buckets={metaDiff.buckets}
                     total={metaDiff.total}
                   />
@@ -1304,6 +1319,23 @@ export default function PullRequestDetail({
               </div>
             );
           })()}
+
+          {(changes.baseHash || changes.headHash) && (
+            <details className="rounded-xl border border-[var(--line)] bg-white px-4 py-3 text-xs text-[var(--ink-3)]">
+              <summary className="cursor-pointer select-none font-medium hover:text-[var(--ink)]">
+                Technical details
+              </summary>
+              <div className="mt-2 flex flex-wrap gap-x-6 gap-y-1 font-mono text-[11px]">
+                {changes.baseHash && (
+                  <span>Base version ID: {changes.baseHash.slice(0, 7)}</span>
+                )}
+                {changes.headHash && (
+                  <span>Proposed version ID: {changes.headHash.slice(0, 7)}</span>
+                )}
+                <span>Comparison mode: {changes.score.basis}</span>
+              </div>
+            </details>
+          )}
         </section>
       )}
     </div>

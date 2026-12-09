@@ -1,5 +1,6 @@
 import { Barlow_Condensed } from "next/font/google";
 import Link from "next/link";
+import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
 import SiteLayout from "../components/SiteLayout";
 import { getCurrentUser } from "@/lib/auth/user";
 
@@ -159,7 +160,7 @@ function HeroDiffSvg() {
           fill: "var(--del)",
         }}
       >
-        v1: C4, quarter note
+        Before: C4, quarter note
       </text>
       <text
         x="262"
@@ -169,7 +170,7 @@ function HeroDiffSvg() {
           fill: "var(--add)",
         }}
       >
-        v2: E4, quarter note
+        After: E4, quarter note
       </text>
     </svg>
   );
@@ -180,10 +181,14 @@ export default async function AboutPage() {
 
   return (
     <SiteLayout user={user} padded={false}>
-      <div className="border-b border-[var(--line)] bg-white">
+      <div className="relative isolate min-h-[calc(100vh-5rem)]">
+        <InteractiveStaffBackground variant="subtle" mode="sticky" />
+
+        <div className="relative z-10">
+          <div className="border-b border-[var(--line)] bg-white/75 backdrop-blur-[1px]">
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-14 lg:grid-cols-12 lg:py-20">
           <div className="lg:col-span-7">
-            <div className="eyebrow">Version control for musical arrangement</div>
+            <div className="eyebrow">Built for composers &amp; arrangers</div>
             <h1
               className={`${heroFont.className} mt-2 text-6xl font-bold tracking-tight text-secondary sm:text-7xl`}
             >
@@ -192,8 +197,8 @@ export default async function AboutPage() {
             <p
               className={`${heroFont.className} mt-4 max-w-xl text-2xl font-semibold leading-snug text-[var(--ink-2)] sm:text-3xl`}
             >
-              See exactly which measures changed, merge what can be merged, and
-              decide the one note it can&apos;t.
+              See exactly which bars changed, combine independent edits
+              automatically, and choose the one note that overlaps.
             </p>
             <div className="mt-8 flex flex-wrap items-center gap-3">
               {user ? (
@@ -232,12 +237,12 @@ export default async function AboutPage() {
                 href="/docs"
                 className="rounded-lg border border-[var(--line)] bg-white px-4 py-2.5 text-sm font-semibold text-[var(--ink-2)] transition hover:border-primary hover:text-[var(--ink)]"
               >
-                Read Docs
+                Read Guide
               </Link>
             </div>
           </div>
 
-          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface-2)] p-6 shadow-sm lg:col-span-5">
+          <div className="rounded-2xl border border-[var(--line)] bg-[var(--surface-2)]/95 p-6 shadow-sm lg:col-span-5">
             <HeroDiffSvg />
           </div>
         </div>
@@ -245,62 +250,62 @@ export default async function AboutPage() {
 
       <section className="mx-auto max-w-6xl px-6 py-12">
         <div className="grid gap-5 md:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-xl border border-[var(--line)] bg-white p-6">
-            <div className="eyebrow">Semantic Diffs</div>
+          <div className="rounded-xl border border-[var(--line)] bg-white/90 p-6 backdrop-blur-[1px]">
+            <div className="eyebrow">Bar-by-Bar Comparison</div>
             <h2
               className={`${heroFont.className} mt-2 text-2xl font-bold tracking-wide text-secondary`}
             >
               Measure-by-measure clarity
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-              Powered by musicdiff, compare MusicXML and MuseScore revisions by
-              part, staff, measure, beat, dynamics, and instrumentation.
+              Compare any two versions of a score by part, staff, measure, beat,
+              dynamics, instrumentation, and playback settings.
             </p>
           </div>
-          <div className="rounded-xl border border-[var(--line)] bg-white p-6">
-            <div className="eyebrow">3-Way Merging</div>
+          <div className="rounded-xl border border-[var(--line)] bg-white/90 p-6 backdrop-blur-[1px]">
+            <div className="eyebrow">Smart Combining</div>
             <h2
               className={`${heroFont.className} mt-2 text-2xl font-bold tracking-wide text-secondary`}
             >
-              Branch &amp; merge with confidence
+              Explore drafts &amp; combine cleanly
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-              Combine independent edits across voices automatically via pull
-              requests, and inspect plain-language AI conflict explanations when
-              two arrangers touch the same bar.
+              Try alternate arrangements in separate drafts, combine edits from
+              different parts automatically, and get plain-English explanations
+              whenever two arrangers edit the same bar.
             </p>
           </div>
-          <div className="rounded-xl border border-[var(--line)] bg-white p-6">
+          <div className="rounded-xl border border-[var(--line)] bg-white/90 p-6 backdrop-blur-[1px]">
             <div className="eyebrow">MuseScore 4 + Web</div>
             <h2
               className={`${heroFont.className} mt-2 text-2xl font-bold tracking-wide text-secondary`}
             >
-              Commit from your notation editor
+              Save versions right inside MuseScore
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-              Push snapshots directly from the ScoreControl MuseScore plugin,
-              preview and play back rendered sheet music in the browser, and
-              stay synced across revisions.
+              Save new versions directly from the ScoreControl MuseScore plugin,
+              view and listen to sheet music in your browser, and always stay in
+              sync with collaborators.
             </p>
           </div>
-          <div className="rounded-xl border border-[var(--line)] bg-white p-6">
+          <div className="rounded-xl border border-[var(--line)] bg-white/90 p-6 backdrop-blur-[1px]">
             <div className="eyebrow">Collaboration</div>
             <h2
               className={`${heroFont.className} mt-2 text-2xl font-bold tracking-wide text-secondary`}
             >
-              Arrange together in real time
+              Arrange together seamlessly
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">
-              Invite bandmates, arrangers, and conductors to the same project
-              with role-based access (owner, admin, editor, viewer) so everyone
-              can branch, review, and merge without overwriting each other&apos;s
-              work.
+              Invite bandmates, arrangers, and conductors to the same score
+              project with clear permissions (Owner, Manager, Collaborator,
+              Viewer) so everyone can experiment without overwriting each
+              other&apos;s work.
             </p>
           </div>
         </div>
       </section>
 
-      <section className="border-t border-[var(--line)] bg-white">
+      <section className="border-t border-[var(--line)] bg-white/78 backdrop-blur-[1px]">
         <div className="mx-auto max-w-6xl px-6 py-14">
           <div className="max-w-2xl">
             <div className="eyebrow">The Team · UCLA</div>
@@ -354,6 +359,8 @@ export default async function AboutPage() {
           </div>
         </div>
       </section>
+        </div>
+      </div>
     </SiteLayout>
   );
 }

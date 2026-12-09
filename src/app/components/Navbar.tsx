@@ -3,7 +3,7 @@ import NavbarUserMenu, { type NavUser } from "./NavbarUserMenu";
 
 export default function Navbar({ user }: { user?: NavUser | null }) {
   return (
-    <header className="bg-navbar-background">
+    <header className="relative z-30 bg-navbar-background">
       <nav
         aria-label="Main navigation"
         className="mx-auto flex h-20 max-w-7xl items-center justify-between px-4 sm:px-6"

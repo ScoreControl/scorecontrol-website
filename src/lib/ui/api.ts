@@ -15,6 +15,8 @@ import type {
   SuggestionResponse,
 } from "@/lib/api/contract";
 
+import { friendlyApiError } from "./copy";
+
 export type {
   Branch,
   CommitDetail,
@@ -74,14 +76,18 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 
   if (!response.ok) {
     const err = payload?.error;
+    const code = typeof err?.code === "string" ? err.code : "REQUEST_FAILED";
+    const details =
+      err?.details && typeof err.details === "object"
+        ? (err.details as Record<string, unknown>)
+        : undefined;
+    const serverMessage =
+      typeof err?.message === "string" ? err.message : undefined;
     throw new ApiClientError({
-      code: typeof err?.code === "string" ? err.code : "REQUEST_FAILED",
-      message:
-        typeof err?.message === "string"
-          ? err.message
-          : `Request failed (${response.status})`,
+      code,
+      message: friendlyApiError(code, serverMessage, response.status, details),
       status: response.status,
-      details: err?.details && typeof err.details === "object" ? err.details : undefined,
+      details,
       fields: err?.fields && typeof err.fields === "object" ? err.fields : undefined,
     });
   }

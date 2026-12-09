@@ -8,6 +8,8 @@ files, which only unzips and edits XML.
 from __future__ import annotations
 
 import re
+import sys
+import traceback
 import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
@@ -28,10 +30,32 @@ class UnreadableScore(Exception):
 
 
 def _check_musicxml(path: Path, name: str) -> None:
-    try:
-        root = ET.parse(path).getroot()
-    except ET.ParseError as error:
-        raise UnreadableScore(f"{name} isn't valid MusicXML ({error}).") from error
+    if zipfile.is_zipfile(path):
+        try:
+            with zipfile.ZipFile(path) as archive:
+                names = archive.namelist()
+                inner: str | None = None
+                if "META-INF/container.xml" in names:
+                    container = ET.fromstring(archive.read("META-INF/container.xml"))
+                    inner = next(
+                        (el.get("full-path") for el in container.iter() if el.tag.endswith("rootfile") and el.get("full-path")),
+                        None,
+                    )
+                if not inner or inner not in names:
+                    inner = next(
+                        (n for n in names if not n.startswith("META-INF/") and n.lower().endswith((".musicxml", ".xml"))),
+                        None,
+                    )
+                if inner is None:
+                    raise UnreadableScore(f"{name} has no MusicXML score inside.")
+                root = ET.fromstring(archive.read(inner))
+        except (zipfile.BadZipFile, KeyError, ET.ParseError) as error:
+            raise UnreadableScore(f"{name} isn't valid compressed MusicXML ({error}).") from error
+    else:
+        try:
+            root = ET.parse(path).getroot()
+        except ET.ParseError as error:
+            raise UnreadableScore(f"{name} isn't valid MusicXML ({error}).") from error
     if root.tag not in ("score-partwise", "score-timewise"):
         raise UnreadableScore(f"{name} isn't a MusicXML score.")
 
@@ -111,14 +135,11 @@ def parse_changes(text: str) -> list[dict[str, Any]]:
 
 
 def diff_files(before: Path, after: Path, before_native: Path | None = None, after_native: Path | None = None) -> dict[str, Any]:
-    """Notation changes between two MusicXML files, plus audio and metadata changes when both .mscz/.mscx exist."""
+    """Notation changes between two MusicXML/MXL files, plus audio and metadata changes when both .mscz/.mscx exist."""
     from musicdiff import diff_scores
 
     _check_musicxml(before, "The earlier version")
     _check_musicxml(after, "The later version")
-    if before_native is not None and after_native is not None:
-        _check_musescore(before_native, "The earlier MuseScore file")
-        _check_musescore(after_native, "The later MuseScore file")
     try:
         notation = diff_scores(before, after, include_audio=False, include_meta=False)
     except _music21_errors() as error:
@@ -133,9 +154,14 @@ def diff_files(before: Path, after: Path, before_native: Path | None = None, aft
         "metadata": None,
     }
     if before_native is not None and after_native is not None:
-        extra = diff_scores(before_native, after_native, include_notation=False)
-        result["audio"] = extra.audio_diff.to_dict() if extra.audio_diff is not None else None
-        result["metadata"] = extra.meta_diff.to_dict() if extra.meta_diff is not None else None
+        try:
+            _check_musescore(before_native, "The earlier MuseScore file")
+            _check_musescore(after_native, "The later MuseScore file")
+            extra = diff_scores(before_native, after_native, include_notation=False)
+            result["audio"] = extra.audio_diff.to_dict() if extra.audio_diff is not None else None
+            result["metadata"] = extra.meta_diff.to_dict() if extra.meta_diff is not None else None
+        except Exception:  # noqa: BLE001 (optional native layer must never discard a valid notation diff)
+            traceback.print_exc(file=sys.stderr)
     return result
 
 

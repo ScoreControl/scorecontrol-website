@@ -63,13 +63,13 @@ export default function AccountClient({ user }: { user: NavUser }) {
       setLlmKeyStatus(status);
       setLlmKeyInput("");
       setLlmKeyMessage(
-        "Personal Anthropic API key saved. It will be used on both the website and the MuseScore plugin.",
+        "Personal AI key saved. It will be used on both the website and the MuseScore plugin.",
       );
     } catch (err) {
       setLlmKeyError(
         err instanceof ApiClientError
           ? err.message
-          : "Could not save Anthropic API key.",
+          : "Could not save your AI key.",
       );
     } finally {
       setLlmKeySaving(false);
@@ -87,13 +87,13 @@ export default function AccountClient({ user }: { user: NavUser }) {
       });
       setLlmKeyStatus(status);
       setLlmKeyMessage(
-        "Personal key removed. AI features will use the server's shared key (if configured).",
+        "Personal key removed. ScoreControl will use the built-in assistant when available.",
       );
     } catch (err) {
       setLlmKeyError(
         err instanceof ApiClientError
           ? err.message
-          : "Could not remove Anthropic API key.",
+          : "Could not remove your AI key.",
       );
     } finally {
       setLlmKeySaving(false);
@@ -114,7 +114,7 @@ export default function AccountClient({ user }: { user: NavUser }) {
       router.refresh();
     } catch (err) {
       setUsernameError(
-        err instanceof ApiClientError ? err.message : "Could not claim username.",
+        err instanceof ApiClientError ? err.message : "Could not save username.",
       );
     } finally {
       setUsernameSaving(false);
@@ -137,7 +137,7 @@ export default function AccountClient({ user }: { user: NavUser }) {
       });
       setCurrentPassword("");
       setNewPassword("");
-      setPwMessage("Password updated. Other sessions have been signed out.");
+      setPwMessage("Password updated. Other devices have been signed out.");
     } catch (err) {
       setPwError(
         err instanceof ApiClientError ? err.message : "Could not update password.",
@@ -180,7 +180,7 @@ export default function AccountClient({ user }: { user: NavUser }) {
       </div>
 
       <section className="rounded-xl border border-[var(--line)] bg-white p-6">
-        <h2 className="text-lg font-semibold">Identity</h2>
+        <h2 className="text-lg font-semibold">Profile</h2>
         <dl className="mt-4 grid grid-cols-1 gap-3 text-sm sm:grid-cols-3">
           <dt className="font-mono text-xs uppercase text-[var(--ink-3)]">
             Email
@@ -190,7 +190,7 @@ export default function AccountClient({ user }: { user: NavUser }) {
             Username
           </dt>
           <dd className="sm:col-span-2 font-mono">
-            {user.username ? `@${user.username}` : "Unclaimed"}
+            {user.username ? `@${user.username}` : "Not set yet"}
           </dd>
         </dl>
 
@@ -204,7 +204,7 @@ export default function AccountClient({ user }: { user: NavUser }) {
                 htmlFor="claim-username"
                 className="mb-1 block text-xs font-semibold"
               >
-                Claim your username
+                Choose your username
               </label>
               <input
                 id="claim-username"
@@ -233,13 +233,22 @@ export default function AccountClient({ user }: { user: NavUser }) {
       <section className="rounded-xl border border-[var(--line)] bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-semibold">Anthropic API Key (BYOK)</h2>
+            <h2 className="text-lg font-semibold">Personal AI Key (Optional)</h2>
             <p className="mt-1 text-xs text-[var(--ink-2)]">
-              Optional. Provide your own Anthropic key for AI commit
-              suggestions, commit summaries, and conflict notes. Stored
-              encrypted in Supabase and shared automatically with the MuseScore
-              plugin. When unset, ScoreControl falls back to the server key.
+              Connect your own Claude (Anthropic) key to power automatic version
+              notes, summaries of changes, and conflict explanations on both the
+              website and MuseScore plugin. If left empty, ScoreControl uses its
+              built-in assistant.
             </p>
+            <details className="mt-2 text-[11px] text-[var(--ink-3)]">
+              <summary className="cursor-pointer select-none font-medium hover:text-[var(--ink)]">
+                How your key is stored
+              </summary>
+              <p className="mt-1">
+                Keys start with <code className="font-mono">sk-ant-</code>, are
+                encrypted before saving, and are never shown in plain text again.
+              </p>
+            </details>
           </div>
           {llmKeyStatus?.configured && (
             <span className="rounded-full bg-[var(--add-bg)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--add)]">
@@ -255,8 +264,8 @@ export default function AccountClient({ user }: { user: NavUser }) {
               className="mb-1 block text-xs font-semibold text-[var(--ink)]"
             >
               {llmKeyStatus?.configured
-                ? "Replace Anthropic API key"
-                : "Anthropic API key"}
+                ? "Replace personal AI key"
+                : "Personal AI key"}
             </label>
             <input
               id="anthropic-key"
@@ -353,7 +362,7 @@ export default function AccountClient({ user }: { user: NavUser }) {
       </section>
 
       <section className="rounded-xl border border-[var(--del)]/35 bg-white p-6">
-        <h2 className="text-lg font-semibold text-[var(--del)]">Danger Zone</h2>
+        <h2 className="text-lg font-semibold text-[var(--del)]">Delete Account</h2>
         <p className="mt-1 text-sm text-[var(--ink-2)]">
           Permanently delete your account. Projects you own must be deleted or
           transferred first.

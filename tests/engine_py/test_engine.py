@@ -38,6 +38,16 @@ def musicxml(notes: list[str]) -> str:
             f'<part id="P1">{measures}</part></score-partwise>')
 
 
+def mxl(path: Path, notes: list[str], inner: str = "score.xml") -> Path:
+    """A compressed MusicXML (.mxl) archive."""
+    with zipfile.ZipFile(path, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("META-INF/container.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?><container><rootfiles>'
+                    f'<rootfile full-path="{inner}"/></rootfiles></container>')
+        zf.writestr(inner, musicxml(notes))
+    return path
+
+
 def mscx_text(pitches: list[int], title: str = "Test") -> str:
     """Minimal MuseScore 4 .mscx XML: one staff, one whole-note chord per measure."""
     measures = "".join(
@@ -375,6 +385,49 @@ def test_outputs_have_exactly_the_websites_schema_keys(tmp_path):
     [conflict] = merged["conflicts"]
     assert set(conflict) == {"layer", "location", "description", "base_summary", "ours_summary", "theirs_summary", "staff_id", "measure_number", "resolution"}
     assert isinstance(conflict["staff_id"], str) and isinstance(conflict["measure_number"], int)
+
+
+def test_diff_files_and_handler_support_mxl_and_mixed_natives(storage, tmp_path):
+    """Plugin commit (.musicxml + .mscx) diffed against web upload (.mxl + .mscz)."""
+    before_xml = tmp_path / "plugin.musicxml"
+    before_xml.write_text(musicxml(["C4", "D4"]), encoding="utf-8")
+    after_mxl = mxl(tmp_path / "web.mxl", ["C4", "E4"])
+    before_native = mscx(tmp_path / "plugin.mscx", [60, 62], "Old")
+    after_native = mscz(tmp_path / "web.mscz", [60, 64], "New")
+
+    diff = diff_files(before_xml, after_mxl, before_native, after_native)
+    assert diff["cost"] > 0 and {c["measure"] for c in diff["changes"]} == {"2"}
+    assert diff["metadata"] is not None and diff["metadata"]["available"]
+
+    # An unreadable optional native file must not discard a valid MusicXML notation diff.
+    broken_native = tmp_path / "broken.mscz"
+    broken_native.write_bytes(b"not a musescore file")
+    resilient = diff_files(before_xml, after_mxl, before_native, broken_native)
+    assert resilient["cost"] > 0 and resilient["changes"]
+    assert resilient["audio"] is None and resilient["metadata"] is None
+
+    engine = Engine(load("diff").handler)
+    storage.files["/before.xml"] = before_xml.read_bytes()
+    storage.files["/after.mxl"] = after_mxl.read_bytes()
+    storage.files["/before.mscx"] = before_native.read_bytes()
+    storage.files["/after.mscz"] = after_native.read_bytes()
+    bad_mxl = tmp_path / "bad.mxl"
+    with zipfile.ZipFile(bad_mxl, "w") as zf:
+        zf.writestr("readme.txt", "no score here")
+    storage.files["/bad.mxl"] = bad_mxl.read_bytes()
+
+    status, result = engine.post({
+        "before_url": storage.url("/before.xml"),
+        "after_url": storage.url("/after.mxl"),
+        "before_native_url": storage.url("/before.mscx"),
+        "after_native_url": storage.url("/after.mscz"),
+    })
+    assert status == 200 and result["cost"] > 0 and result["changes"]
+    assert result["metadata"] is not None
+
+    status, error = engine.post({"before_url": storage.url("/before.xml"), "after_url": storage.url("/bad.mxl")})
+    assert status == 422 and error["error"]["code"] == "UNREADABLE_SCORE"
+    engine.server.shutdown()
 
 
 def test_no_configured_secret_means_no_access(monkeypatch):

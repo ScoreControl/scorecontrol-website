@@ -9,7 +9,7 @@ import { blobPath, moveBlob, removeObjects, signedUploadUrl } from "@/lib/storag
 import { commitHash } from "@/lib/projects/commit";
 import { summarySelect, toCommitSummary } from "@/lib/projects/service";
 import { enqueueJob } from "@/lib/jobs/runner";
-import { diffSnapshots, engineDeps, type EngineDeps } from "@/lib/engine/scores";
+import { diffSnapshots, engineDeps, isMusicXmlFormat, type EngineDeps } from "@/lib/engine/scores";
 import type { EngineChange, EngineConflict } from "@/lib/engine/schema";
 import { loadPull, pullSelect, storedConflicts, toPullRequest, type PullRow, type StoredConflicts } from "./service";
 import { branchHead, mergeBase, nativeOf, planMerge, primaryOf, toSnapshot, treeOf, type BranchHead, type Head, type TreeFile } from "./trees";
@@ -156,7 +156,7 @@ async function mergeScore(
   }
 
   const [sb, so, st] = [toSnapshot(base), toSnapshot(ours), toSnapshot(theirs)];
-  if (!sb || !so || !st || [sb, so, st].some((s) => s.primary.format !== "MUSICXML")) {
+  if (!sb || !so || !st || [sb, so, st].some((s) => !isMusicXmlFormat(s.primary.format))) {
     throw apiError("NEEDS_MANUAL_MERGE", "Both branches changed the score, and these versions can't be compared automatically. Merge by hand in MuseScore.");
   }
   const [toOurs, toTheirs] = await Promise.all([

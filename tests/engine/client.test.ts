@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEngine, engineConfig } from "@/lib/engine/client";
+import { scoreRefs } from "@/lib/engine/scores";
 
 const config = { baseUrl: "https://app.example", secret: "s3cret" };
 const options = { timeoutMs: 1000 };
@@ -86,5 +87,29 @@ describe("engine client", () => {
       ours_summary: "b", theirs_summary: "c", staff_id: "1", measure_number: 2, resolution: "unresolved" }] };
     const engine = createEngine(config, vi.fn(async () => json(200, merge)) as unknown as typeof fetch);
     expect(await engine.merge({ baseUrl: "a", oursUrl: "b", theirsUrl: "c", uploadUrl: "d" }, options)).toEqual({ ok: true, value: merge });
+  });
+
+  it("extracts scoreRefs for both uncompressed MUSICXML and compressed MXL primaries", () => {
+    const musicxmlSnap = {
+      primary: { path: "sonata.musicxml", sha256: "a", storagePath: "p/a", role: "PRIMARY", format: "MUSICXML" },
+      files: [
+        { path: "sonata.musicxml", sha256: "a", storagePath: "p/a", role: "PRIMARY", format: "MUSICXML" },
+        { path: "sonata.mscx", sha256: "b", storagePath: "p/b", role: "NATIVE", format: "MSCX" },
+      ],
+    };
+    const mxlSnap = {
+      primary: { path: "song.mxl", sha256: "c", storagePath: "p/c", role: "PRIMARY", format: "MXL" },
+      files: [
+        { path: "song.mxl", sha256: "c", storagePath: "p/c", role: "PRIMARY", format: "MXL" },
+        { path: "song.mscz", sha256: "d", storagePath: "p/d", role: "NATIVE", format: "MSCZ" },
+      ],
+    };
+    const nativeOnly = {
+      primary: { path: "merged.mscz", sha256: "e", storagePath: "p/e", role: "PRIMARY", format: "MSCZ" },
+      files: [{ path: "merged.mscz", sha256: "e", storagePath: "p/e", role: "PRIMARY", format: "MSCZ" }],
+    };
+    expect(scoreRefs(musicxmlSnap)).toEqual({ primary: "p/a", native: "p/b" });
+    expect(scoreRefs(mxlSnap)).toEqual({ primary: "p/c", native: "p/d" });
+    expect(scoreRefs(nativeOnly)).toBeNull();
   });
 });

@@ -38,7 +38,7 @@ export default function NavbarUserMenu({ user }: { user?: NavUser | null }) {
           href="/docs"
           className="font-mono text-sm text-navbar-text hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 sm:text-base"
         >
-          Docs
+          Guide
         </Link>
         <Link
           href="/login"

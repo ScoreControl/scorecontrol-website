@@ -10,6 +10,7 @@ import {
   type ProjectRole,
 } from "@/lib/ui/api";
 import { avatarInfo, fmtShortDate, hasRole } from "@/lib/ui/format";
+import { formatRole, roleDescription } from "@/lib/ui/copy";
 
 export default function MembersView({
   projectId,
@@ -87,7 +88,7 @@ export default function MembersView({
       );
       setMembers((prev) => [...prev, res.member]);
       setNewUsername("");
-      onToast(`Added @${res.member.user.username} as ${res.member.role}.`);
+      onToast(`Added @${res.member.user.username} as ${formatRole(res.member.role)}.`);
     } catch (err) {
       setAddError(
         err instanceof ApiClientError ? err.message : "Could not add member.",
@@ -109,7 +110,7 @@ export default function MembersView({
       setMembers((prev) =>
         prev.map((m) => (m.user.id === userId ? res.member : m)),
       );
-      onToast(`Updated @${res.member.user.username} to ${res.member.role}.`);
+      onToast(`Updated @${res.member.user.username} to ${formatRole(res.member.role)}.`);
     } catch (err) {
       onToast(
         err instanceof ApiClientError ? err.message : "Could not update role.",
@@ -163,11 +164,11 @@ export default function MembersView({
             <select
               value={newRole}
               onChange={(e) => setNewRole(e.target.value as MemberRole)}
-              className="h-10 rounded-md border border-[var(--line)] bg-white px-3 font-mono text-xs"
+              className="h-10 rounded-md border border-[var(--line)] bg-white px-3 text-xs"
             >
-              <option value="viewer">viewer</option>
-              <option value="editor">editor</option>
-              {isOwner && <option value="admin">admin</option>}
+              <option value="viewer">Viewer (Read-only)</option>
+              <option value="editor">Collaborator (Can edit)</option>
+              {isOwner && <option value="admin">Manager (Settings &amp; team)</option>}
             </select>
             <button
               type="submit"
@@ -204,11 +205,13 @@ export default function MembersView({
                   <div className="font-mono text-sm font-semibold">
                     @{owner.username}
                   </div>
-                  <div className="text-xs text-[var(--ink-3)]">Project Owner</div>
+                  <div className="text-xs text-[var(--ink-3)]">
+                    {roleDescription("owner")}
+                  </div>
                 </div>
               </div>
-              <span className="rounded-full bg-[var(--accent-soft)] px-3 py-0.5 font-mono text-xs font-semibold text-secondary">
-                owner
+              <span className="rounded-full bg-[var(--accent-soft)] px-3 py-0.5 text-xs font-semibold text-secondary">
+                {formatRole("owner")}
               </span>
             </div>
           )}
@@ -242,7 +245,7 @@ export default function MembersView({
                       )}
                     </div>
                     <div className="text-xs text-[var(--ink-3)]">
-                      Joined {fmtShortDate(m.createdAt)}
+                      {roleDescription(m.role)} · Joined {fmtShortDate(m.createdAt)}
                     </div>
                   </div>
                 </div>
@@ -254,16 +257,16 @@ export default function MembersView({
                       onChange={(e) =>
                         handleRoleChange(m.user.id, e.target.value as MemberRole)
                       }
-                      aria-label={`Role for ${m.user.username}`}
-                      className="h-8 rounded-md border border-[var(--line)] bg-white px-2 font-mono text-xs"
+                      aria-label={`Permission for ${m.user.username}`}
+                      className="h-8 rounded-md border border-[var(--line)] bg-white px-2 text-xs"
                     >
-                      <option value="viewer">viewer</option>
-                      <option value="editor">editor</option>
-                      {isOwner && <option value="admin">admin</option>}
+                      <option value="viewer">Viewer</option>
+                      <option value="editor">Collaborator</option>
+                      {isOwner && <option value="admin">Manager</option>}
                     </select>
                   ) : (
-                    <span className="rounded-full border border-[var(--line)] px-3 py-0.5 font-mono text-xs text-[var(--ink-2)]">
-                      {m.role}
+                    <span className="rounded-full border border-[var(--line)] px-3 py-0.5 text-xs text-[var(--ink-2)]">
+                      {formatRole(m.role)}
                     </span>
                   )}
 

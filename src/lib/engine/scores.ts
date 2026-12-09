@@ -8,10 +8,13 @@ import type { EngineDiff } from "./schema";
 export type EngineDeps = { engine: Engine; link: (storagePath: string) => Promise<string> };
 export const engineDeps = (): EngineDeps => ({ engine: getEngine(), link: (path) => signedDownloadUrl(path) });
 
-/** A snapshot's stored MusicXML primary and optional MuseScore file, or null when the engine can't read it. */
+/** MusicXML formats the score engine can diff (uncompressed .musicxml/.xml and compressed .mxl). */
+export const isMusicXmlFormat = (format?: string) => format === "MUSICXML" || format === "MXL";
+
+/** A snapshot's stored MusicXML/MXL primary and optional MuseScore file, or null when the engine can't read it. */
 export function scoreRefs(snapshot: Snapshot): { primary: string; native?: string } | null {
   const { primary } = snapshot;
-  if (!primary.storagePath || (primary.format && primary.format !== "MUSICXML")) return null;
+  if (!primary.storagePath || (primary.format && !isMusicXmlFormat(primary.format))) return null;
   const native = snapshot.files.find((f) => f.role === "NATIVE" && (f.format === "MSCZ" || f.format === "MSCX") && f.storagePath);
   return { primary: primary.storagePath, native: native?.storagePath };
 }

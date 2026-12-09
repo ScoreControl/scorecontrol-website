@@ -9,6 +9,7 @@ import {
   type PullRequest,
 } from "@/lib/ui/api";
 import { avatarInfo, branchColor, fmtShortDate, hasRole } from "@/lib/ui/format";
+import { displayBranch, formatPullStatus } from "@/lib/ui/copy";
 
 export default function PullRequestsView({
   projectId,
@@ -66,7 +67,7 @@ export default function PullRequestsView({
           setError(
             err instanceof ApiClientError
               ? err.message
-              : "Could not load pull requests.",
+              : "Could not load merge proposals.",
           );
           setLoadedKey(fetchKey);
         }
@@ -102,7 +103,7 @@ export default function PullRequestsView({
       setCreateError(
         err instanceof ApiClientError
           ? err.message
-          : "Could not create pull request.",
+          : "Could not create merge proposal.",
       );
     } finally {
       setCreating(false);
@@ -113,9 +114,9 @@ export default function PullRequestsView({
     <div className="space-y-5">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <div className="eyebrow">Review &amp; 3-way merge</div>
+          <div className="eyebrow">Compare &amp; combine drafts</div>
           <h1 className="mt-1 text-3xl font-bold text-[var(--ink)]">
-            Pull Requests
+            Merge Proposals
           </h1>
         </div>
         {hasRole(role, "editor") && (
@@ -128,7 +129,7 @@ export default function PullRequestsView({
             }}
             className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90 disabled:opacity-50"
           >
-            + New Pull Request
+            + New Proposal
           </button>
         )}
       </div>
@@ -145,7 +146,7 @@ export default function PullRequestsView({
                 : "border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-primary"
             }`}
           >
-            {st}
+            {formatPullStatus(st)}
           </button>
         ))}
       </div>
@@ -166,16 +167,16 @@ export default function PullRequestsView({
       ) : pulls.length === 0 ? (
         <div className="rounded-xl border border-[var(--line)] bg-white p-10 text-center">
           <p className="font-display text-lg font-semibold">
-            No {statusFilter === "all" ? "" : statusFilter} pull requests
+            No {statusFilter === "all" ? "" : formatPullStatus(statusFilter).toLowerCase()} proposals
           </p>
           <p className="mt-1 text-sm text-[var(--ink-2)]">
-            Compare two branches and run a semantic musical diff or 3-way merge.
+            Compare two drafts bar by bar and combine independent edits automatically.
           </p>
         </div>
       ) : (
         <ul className="divide-y divide-[var(--line-2)] overflow-hidden rounded-xl border border-[var(--line)] bg-white">
           {pulls.map((pr) => {
-            const authorName = pr.author?.username ?? "deleted";
+            const authorName = pr.author?.username ?? "Former member";
             const av = avatarInfo(authorName);
             const badgeStyle =
               pr.status === "open"
@@ -194,7 +195,7 @@ export default function PullRequestsView({
                     <span
                       className={`rounded-full px-2 py-0.5 font-mono text-[10px] font-semibold uppercase ${badgeStyle}`}
                     >
-                      {pr.status}
+                      {formatPullStatus(pr.status)}
                     </span>
                     <button
                       type="button"
@@ -204,8 +205,8 @@ export default function PullRequestsView({
                       #{pr.number} {pr.title}
                     </button>
                     {pr.conflicts && pr.conflicts.length > 0 && (
-                      <span className="rounded-full bg-[var(--conf-bg)] px-2 py-0.5 font-mono text-[10px] font-semibold text-[var(--conf)]">
-                        {pr.conflicts.length} conflict
+                      <span className="rounded-full bg-[var(--conf-bg)] px-2 py-0.5 text-[10px] font-semibold text-[var(--conf)]">
+                        {pr.conflicts.length} overlapping edit
                         {pr.conflicts.length === 1 ? "" : "s"}
                       </span>
                     )}
@@ -218,7 +219,7 @@ export default function PullRequestsView({
                           backgroundColor: branchColor(pr.source ?? "deleted"),
                         }}
                       />
-                      {pr.source ?? "deleted"}
+                      {displayBranch(pr.source)}
                     </span>
                     <span>→</span>
                     <span className="pill">
@@ -228,7 +229,7 @@ export default function PullRequestsView({
                           backgroundColor: branchColor(pr.target ?? "deleted"),
                         }}
                       />
-                      {pr.target ?? "deleted"}
+                      {displayBranch(pr.target)}
                     </span>
                     <span
                       className="inline-grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold text-white"
@@ -246,7 +247,7 @@ export default function PullRequestsView({
                   onClick={() => onOpenPull(pr.number)}
                   className="shrink-0 rounded-md border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-medium hover:border-primary"
                 >
-                  Review &amp; Merge
+                  Review &amp; Combine
                 </button>
               </li>
             );
@@ -264,9 +265,9 @@ export default function PullRequestsView({
           <div className="w-full max-w-lg rounded-xl border border-[var(--line)] bg-white shadow-xl">
             <div className="flex items-center justify-between border-b border-[var(--line)] px-5 py-4">
               <div>
-                <div className="eyebrow">Compare branches</div>
+                <div className="eyebrow">Compare drafts</div>
                 <h2 id="new-pr-title" className="text-xl font-bold">
-                  New Pull Request
+                  New Merge Proposal
                 </h2>
               </div>
               <button
@@ -287,17 +288,17 @@ export default function PullRequestsView({
                     htmlFor="pr-source"
                     className="mb-1 block text-xs font-semibold"
                   >
-                    Source (changes)
+                    From draft (changes)
                   </label>
                   <select
                     id="pr-source"
                     value={source}
                     onChange={(e) => setSource(e.target.value)}
-                    className="h-10 w-full rounded-md border border-[var(--line)] bg-white px-2.5 font-mono text-xs"
+                    className="h-10 w-full rounded-md border border-[var(--line)] bg-white px-2.5 text-xs"
                   >
                     {activeBranches.map((b) => (
                       <option key={b.name} value={b.name}>
-                        {b.name}
+                        {displayBranch(b.name)}
                       </option>
                     ))}
                   </select>
@@ -310,17 +311,17 @@ export default function PullRequestsView({
                     htmlFor="pr-target"
                     className="mb-1 block text-xs font-semibold"
                   >
-                    Target (into)
+                    Into draft
                   </label>
                   <select
                     id="pr-target"
                     value={target}
                     onChange={(e) => setTarget(e.target.value)}
-                    className="h-10 w-full rounded-md border border-[var(--line)] bg-white px-2.5 font-mono text-xs"
+                    className="h-10 w-full rounded-md border border-[var(--line)] bg-white px-2.5 text-xs"
                   >
                     {activeBranches.map((b) => (
                       <option key={b.name} value={b.name}>
-                        {b.name}
+                        {displayBranch(b.name)}
                       </option>
                     ))}
                   </select>
@@ -388,7 +389,7 @@ export default function PullRequestsView({
                   disabled={creating}
                   className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90 disabled:opacity-60"
                 >
-                  {creating ? "Creating..." : "Create Pull Request"}
+                  {creating ? "Creating..." : "Create Proposal"}
                 </button>
               </div>
             </form>

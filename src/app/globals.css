@@ -119,11 +119,7 @@ h3 {
     animation: hero-enter-rise 550ms ease-in-out both;
   }
 
-  .hero-enter-headphones {
-    animation-delay: 300ms;
-  }
-
   .hero-enter-tagline {
-    animation-delay: 600ms;
+    animation-delay: 250ms;
   }
 }

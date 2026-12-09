@@ -10,7 +10,7 @@ import { LLM_MODEL_LABEL } from "@/lib/llm/client";
 import { generate as generateDefault, type Generate } from "@/lib/llm/generate";
 import { diffSuggestion, initialSuggestion, RULES_MODEL, type FileVersion } from "@/lib/suggestions/rules";
 import { writeWithLlm, type ChangeInput, type Snapshot } from "@/lib/suggestions/llm";
-import { diffSnapshots, engineDeps, type EngineDeps } from "@/lib/engine/scores";
+import { diffSnapshots, engineDeps, isMusicXmlFormat, type EngineDeps } from "@/lib/engine/scores";
 import { parentSnapshot } from "./snapshots";
 import { resolveCommit } from "./service";
 import type { UploadedFile } from "./commit";
@@ -35,11 +35,12 @@ export type SuggestDeps = { db?: PrismaClient; download?: typeof downloadBlob; g
  */
 async function engineChanges(projectId: string, before: Snapshot, after: Snapshot, deps: EngineDeps, upload: typeof uploadBlob): Promise<ChangeInput["engine"]> {
   const { primary } = after;
-  if (!primary.bytes || primary.format !== "MUSICXML" || primary.sha256 === before.primary.sha256) return undefined;
+  if (!primary.bytes || !isMusicXmlFormat(primary.format) || primary.sha256 === before.primary.sha256) return undefined;
   if (!deps.engine.enabled) return undefined;
   try {
     const path = blobPath(projectId, primary.sha256);
-    await upload(path, primary.bytes, "application/vnd.recordare.musicxml+xml");
+    const contentType = primary.format === "MXL" ? "application/vnd.recordare.musicxml" : "application/vnd.recordare.musicxml+xml";
+    await upload(path, primary.bytes, contentType);
     const result = await diffSnapshots(deps, before, { ...after, primary: { ...primary, storagePath: path } }, ENGINE_TIMEOUT_MS);
     return result?.ok ? { changes: result.value.changes, truncated: result.value.truncated } : undefined;
   } catch {

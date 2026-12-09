@@ -108,6 +108,18 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-08, `main`:** Added interactive musical staff canvas background (`src/app/components/InteractiveStaffBackground.tsx`, adapted from `test.html`) to Landing, About, and Docs pages.
+    - Landing page (`src/app/page.tsx`): removed headphones artwork and added full-strength `hero` staff background (`mode="fill"`), strictly scoped below `Navbar` (`relative z-30`).
+    - About (`src/app/about/page.tsx`) and Docs (`src/app/docs/page.tsx`): added reduced-opacity `subtle` staff background (`mode="sticky"` inside `overflow-clip` below `Navbar`) with translucent section bands and readable cards so it never enters the navbar or interferes with reading/interaction.
+- **2026-12-08, `main`:** Implemented composer-first language layer across the website and MuseScore plugin (logged audit & proposal in `REPORT.md`).
+    - Added `src/lib/ui/copy.ts` (display labels for drafts/`Main Score`, roles, comparison basis, MuseScore layers, file formats, and client-side `friendlyApiError` translation wired into `src/lib/ui/api.ts`) and updated `src/lib/ui/diffRanges.ts` to use `Bars X–Y` and draft names instead of `m.X`, `@@ ... @@`, and `Ours`/`Theirs`.
+    - Updated all workspace/account UI components (`ProjectWorkspace`, `HistoryView`, `ScoreView`, `ScoreSheetViewer`, `VersionTreeView`, `PullRequestsView`, `PullRequestDetail`, `UploadCommitModal`, `MembersView`, `SettingsView`, `ProjectsDashboard`, `AccountClient`) and public pages (`layout`, `page`, `about`, `docs`, `signup`, `NavbarUserMenu`) with musician-friendly copy and collapsible `Technical details` panels; kept all API routes and database contracts unchanged.
+    - Updated `musescore-plugin/ScoreControlPlugin.qml` (`Plugins.ScoreControl`, `displayBranch`, `displayPullStatus`, `displayLayer`, friendly screens and error copy) and `musescore-plugin/README.md`.
+    - Fixed `getUserAnthropicKey` (`src/lib/llm/user-key.ts`) calling `getDb()` outside its `try/catch`, restoring the mocked-DB suggestion test (`tests/api/projects.test.ts`).
+- **2026-12-08, `main`:** Fixed diffs between MuseScore plugin commits (`.musicxml` + optional `.mscx`) and web uploads (`.mxl` compressed MusicXML + `.mscz`).
+    - `scoreRefs` (`src/lib/engine/scores.ts`), `suggest.ts`, and `pulls/merge.ts` now accept both `MUSICXML` and `MXL` primaries (previously `MXL` returned `null` -> `basis: "unavailable"`).
+    - `api/_engine/transport.py` (`download_musicxml`), `api/engine/diff.py`, and `api/_engine/core.py` (`_check_musicxml`) detect `.mxl` ZIP bytes, validate the archive's root MusicXML entry, and pass `.mxl` to `musicdiff`.
+    - Optional native audio/metadata diffing in `diff_files` now degrades gracefully to `null` on native parse errors instead of discarding the MusicXML notation diff; `commitDiff` and `pullChanges` log engine diff failures and fall back to parent/base MusicXML for part names when head is `.mxl`.
 - **2026-12-01, `feat/person1-api` (Guy):** Merged `main` (PRs #12 and #13) into this branch so its PR merges cleanly; only AGENTS.md conflicted (kept both change logs and TODO lists).
 - **2026-12-01, `feat/engine-functions` (Oliver):** Pre-PR review (five review agents) and fixes.
     - **Second engine merge:** `nativeOf` also accepts the `.mscz` PRIMARY of an engine merge commit, so a merge whose common ancestor is one no longer falls back to `NEEDS_MANUAL_MERGE`.

@@ -11,12 +11,12 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from _engine.core import diff_files  # noqa: E402
-from _engine.transport import download, download_native, make_handler, require_url  # noqa: E402
+from _engine.transport import download_musicxml, download_native, make_handler, require_url  # noqa: E402
 
 
 def run(body: dict[str, Any], tmp: Path) -> dict[str, Any]:
-    before = download(require_url(body, "before_url"), tmp, "before.musicxml")
-    after = download(require_url(body, "after_url"), tmp, "after.musicxml")
+    before = download_musicxml(require_url(body, "before_url"), tmp, "before")
+    after = download_musicxml(require_url(body, "after_url"), tmp, "after")
     before_native_url = require_url(body, "before_native_url", optional=True)
     after_native_url = require_url(body, "after_native_url", optional=True)
     natives = (None, None)

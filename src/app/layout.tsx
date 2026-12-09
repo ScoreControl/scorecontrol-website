@@ -19,9 +19,9 @@ const sourceSerif = Source_Serif_4({
 });
 
 export const metadata: Metadata = {
-  title: "ScoreControl — Version Control for Sheet Music",
+  title: "ScoreControl — Collaborative Score History for Musicians",
   description:
-    "Git-style version control, semantic musical diffs, and 3-way merging for sheet music.",
+    "Save score versions, compare measures side by side, listen to changes, and combine arrangements cleanly with collaborators.",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
