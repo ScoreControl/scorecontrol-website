@@ -4,7 +4,9 @@ import { useEffect, useMemo, useState } from "react";
 import {
   apiFetch,
   ApiClientError,
+  type Branch,
   type CommitDetail,
+  type CommitSummary,
   type ProjectRole,
   type PullChangesResponse,
   type ScoreChange,
@@ -21,6 +23,7 @@ import {
   branchColor,
   fmtBytes,
   fmtDay,
+  fmtShortDate,
   fmtTime,
   hasRole,
 } from "@/lib/ui/format";
@@ -41,7 +44,9 @@ export default function ScoreView({
   projectId,
   commitHash,
   branch,
+  branches,
   role,
+  initialCompareHash,
   onBack,
   onOpenCommit,
   onCreateBranchFrom,
@@ -50,7 +55,9 @@ export default function ScoreView({
   projectId: string;
   commitHash: string;
   branch: string;
+  branches: Branch[];
   role: ProjectRole;
+  initialCompareHash?: string | null;
   onBack: () => void;
   onOpenCommit: (hash: string) => void;
   onCreateBranchFrom: (hash: string) => void;
@@ -64,10 +71,19 @@ export default function ScoreView({
     part: string;
     measure: number;
   } | null>(null);
-  const [viewMode, setViewMode] = useState<"score" | "diff">("score");
+  const [viewMode, setViewMode] = useState<"score" | "diff" | "compare">(
+    initialCompareHash ? "compare" : "score",
+  );
+  const [compareHash, setCompareHash] = useState<string>(
+    initialCompareHash ?? "",
+  );
+  const [historyChoices, setHistoryChoices] = useState<
+    Array<CommitSummary & { branch: string }>
+  >([]);
+  const [historyLoadedKey, setHistoryLoadedKey] = useState("");
   const [diffLoadedKey, setDiffLoadedKey] = useState("");
   const [diffData, setDiffData] = useState<CommitDiffData | null>(null);
-  const [parentCommit, setParentCommit] = useState<CommitDetail | null>(null);
+  const [baseCommit, setBaseCommit] = useState<CommitDetail | null>(null);
   const [diffError, setDiffError] = useState("");
   const [diffDisplay, setDiffDisplay] = useState<"split" | "list" | "text">("split");
   const [diffSide, setDiffSide] = useState<"before" | "after">("after");
@@ -78,7 +94,12 @@ export default function ScoreView({
   const [showMeasureOps, setShowMeasureOps] = useState(false);
   const [focusedRangeId, setFocusedRangeId] = useState<string>("all");
   const loading = loadedKey !== fetchKey;
-  const diffLoading = viewMode === "diff" && diffLoadedKey !== fetchKey;
+
+  const activeBranches = useMemo(
+    () => branches.filter((b) => !b.archived),
+    [branches],
+  );
+  const historyFetchKey = `${projectId}:${activeBranches.map((b) => `${b.name}@${b.headHash ?? ""}`).join(",")}`;
 
   useEffect(() => {
     let active = true;
@@ -91,11 +112,14 @@ export default function ScoreView({
           setCommit(res.commit);
           setError("");
           setSelectedMeasure(null);
-          setViewMode("score");
+          setViewMode(initialCompareHash ? "compare" : "score");
+          setCompareHash(initialCompareHash ?? "");
           setDiffData(null);
-          setParentCommit(null);
+          setBaseCommit(null);
+          setDiffLoadedKey("");
           setDiffError("");
           setDiffSide("after");
+          setMeasureCounts({});
           setFocusedRangeId("all");
           setLoadedKey(fetchKey);
         }
@@ -114,27 +138,86 @@ export default function ScoreView({
     return () => {
       active = false;
     };
-  }, [projectId, commitHash, fetchKey]);
+  }, [projectId, commitHash, fetchKey, initialCompareHash]);
 
-  const parentHash = commit?.parents[0] ?? null;
-
+  // Lazily load all commits across active drafts when the user opens "Compare with another".
   useEffect(() => {
-    if (viewMode !== "diff" || !parentHash || diffLoadedKey === fetchKey) return;
+    if (viewMode !== "compare" || historyLoadedKey === historyFetchKey) return;
     let active = true;
     (async () => {
       try {
-        const [dRes, pRes] = await Promise.all([
-          apiFetch<CommitDiffData>(
-            `/api/projects/${projectId}/commits/${commitHash}/diff`,
-          ),
+        const results = await Promise.all(
+          activeBranches.map(async (b) => {
+            const res = await apiFetch<{ commits: CommitSummary[] }>(
+              `/api/projects/${projectId}/branches/${encodeURIComponent(b.name)}/commits?limit=50`,
+            );
+            return { branch: b.name, commits: res.commits };
+          }),
+        );
+        const byHash = new Map<string, CommitSummary & { branch: string }>();
+        const ordered = [...results].sort((a, b) =>
+          a.branch === "main" ? -1 : b.branch === "main" ? 1 : 0,
+        );
+        for (const entry of ordered) {
+          for (const c of entry.commits) {
+            if (!byHash.has(c.hash)) {
+              byHash.set(c.hash, { ...c, branch: entry.branch });
+            }
+          }
+        }
+        const sorted = Array.from(byHash.values()).sort(
+          (a, b) =>
+            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        );
+        if (active) {
+          setHistoryChoices(sorted);
+          setHistoryLoadedKey(historyFetchKey);
+        }
+      } catch {
+        if (active) {
+          setHistoryLoadedKey(historyFetchKey);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [viewMode, projectId, activeBranches, historyFetchKey, historyLoadedKey]);
+
+  const parentHash = commit?.parents[0] ?? null;
+  const isDiffView = viewMode === "diff" || viewMode === "compare";
+  const activeBaseHash =
+    viewMode === "diff"
+      ? parentHash
+      : viewMode === "compare"
+        ? compareHash || null
+        : null;
+  const diffRequestKey = activeBaseHash ? `${fetchKey}::${activeBaseHash}` : "";
+  const diffLoading =
+    isDiffView && Boolean(activeBaseHash) && diffLoadedKey !== diffRequestKey;
+
+  useEffect(() => {
+    if (!isDiffView || !activeBaseHash || diffLoadedKey === diffRequestKey) {
+      return;
+    }
+    let active = true;
+    (async () => {
+      try {
+        const diffUrl =
+          viewMode === "compare"
+            ? `/api/projects/${projectId}/commits/${commitHash}/diff?base=${encodeURIComponent(activeBaseHash)}`
+            : `/api/projects/${projectId}/commits/${commitHash}/diff`;
+        const [dRes, bRes] = await Promise.all([
+          apiFetch<CommitDiffData>(diffUrl),
           apiFetch<{ commit: CommitDetail }>(
-            `/api/projects/${projectId}/commits/${parentHash}`,
+            `/api/projects/${projectId}/commits/${activeBaseHash}`,
           ).catch(() => null),
         ]);
         if (!active) return;
         setDiffData(dRes);
-        setParentCommit(pRes?.commit ?? null);
+        setBaseCommit(bRes?.commit ?? null);
         setDiffError("");
+        setMeasureCounts({});
         const nonMeasure = dRes.score.changes.filter(
           (c) => c.kind.toLowerCase() !== "measure",
         );
@@ -142,21 +225,29 @@ export default function ScoreView({
           nonMeasure.length > 0 ? nonMeasure : dRes.score.changes,
         ).filter((g) => g.from !== null);
         setFocusedRangeId(firstRanges[0]?.id ?? "all");
-        setDiffLoadedKey(fetchKey);
+        setDiffLoadedKey(diffRequestKey);
       } catch (err) {
         if (!active) return;
         setDiffError(
           err instanceof ApiClientError
             ? err.message
-            : "Could not compare with the previous version.",
+            : "Could not compare these two versions.",
         );
-        setDiffLoadedKey(fetchKey);
+        setDiffLoadedKey(diffRequestKey);
       }
     })();
     return () => {
       active = false;
     };
-  }, [viewMode, parentHash, projectId, commitHash, fetchKey, diffLoadedKey]);
+  }, [
+    isDiffView,
+    viewMode,
+    activeBaseHash,
+    projectId,
+    commitHash,
+    diffRequestKey,
+    diffLoadedKey,
+  ]);
 
   const { visibleDiffChanges, hiddenMeasureOps } = useMemo(() => {
     const raw = diffData?.score.changes ?? [];
@@ -199,14 +290,16 @@ export default function ScoreView({
   const diffTextOutput = useMemo(
     () =>
       formatDiffAsText(changedRanges, {
-        fromLabel: parentCommit?.message
-          ? `Previous: ${parentCommit.message}`
-          : "Previous version",
+        fromLabel: baseCommit?.message
+          ? `${viewMode === "compare" ? "Compared" : "Previous"}: ${baseCommit.message}`
+          : viewMode === "compare"
+            ? "Compared version"
+            : "Previous version",
         toLabel: commit?.message
           ? `This version: ${commit.message}`
           : "This version",
       }),
-    [changedRanges, parentCommit, commit],
+    [changedRanges, baseCommit, commit, viewMode],
   );
 
   if (loading) {
@@ -245,13 +338,22 @@ export default function ScoreView({
     null;
   const nativeFile =
     commit.files.find((f) => f.format === "MSCZ" || f.format === "MSCX") ?? null;
-  const parentMusicXmlFile =
-    parentCommit?.files.find(
+  const baseMusicXmlFile =
+    baseCommit?.files.find(
       (f) => f.role === "primary" && (f.format === "MUSICXML" || f.format === "MXL"),
     ) ??
-    parentCommit?.files.find((f) => f.format === "MUSICXML" || f.format === "MXL") ??
+    baseCommit?.files.find((f) => f.format === "MUSICXML" || f.format === "MXL") ??
     null;
-  const canVisualDiff = Boolean(parentMusicXmlFile && musicXmlFile);
+  const canVisualDiff = Boolean(baseMusicXmlFile && musicXmlFile);
+  const selectableCompareCommits = historyChoices.filter(
+    (c) => c.hash !== commitHash,
+  );
+  const baseSideLabel =
+    viewMode === "compare"
+      ? baseCommit?.message
+        ? `Compared: ${baseCommit.message}`
+        : "Compared version"
+      : "Previous version";
   const activeRange =
     focusedRangeId === "all"
       ? null
@@ -290,20 +392,20 @@ export default function ScoreView({
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-3">
-          {parentHash && (
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="inline-flex rounded-lg border border-[var(--line)] bg-white p-1 text-xs font-medium">
-                <button
-                  type="button"
-                  onClick={() => setViewMode("score")}
-                  className={`rounded-md px-3 py-1.5 transition ${
-                    viewMode === "score"
-                      ? "bg-secondary font-semibold text-white"
-                      : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-                  }`}
-                >
-                  Full Score
-                </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex flex-wrap rounded-lg border border-[var(--line)] bg-white p-1 text-xs font-medium">
+              <button
+                type="button"
+                onClick={() => setViewMode("score")}
+                className={`rounded-md px-3 py-1.5 transition ${
+                  viewMode === "score"
+                    ? "bg-secondary font-semibold text-white"
+                    : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                }`}
+              >
+                Full Score
+              </button>
+              {parentHash && (
                 <button
                   type="button"
                   onClick={() => setViewMode("diff")}
@@ -315,51 +417,118 @@ export default function ScoreView({
                 >
                   Compare with previous
                 </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setViewMode("compare")}
+                className={`rounded-md px-3 py-1.5 transition ${
+                  viewMode === "compare"
+                    ? "bg-secondary font-semibold text-white"
+                    : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                }`}
+              >
+                Compare with another
+              </button>
+            </div>
+            {isDiffView && diffData && activeBaseHash && !diffLoading && (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {canVisualDiff && (
+                  <button
+                    type="button"
+                    onClick={() => setDiffDisplay("split")}
+                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                      diffDisplay === "split"
+                        ? "border-secondary bg-[var(--accent-soft)] text-secondary"
+                        : "border-[var(--line)] bg-white"
+                    }`}
+                  >
+                    Sheet music view
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setDiffDisplay("list")}
+                  className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                    diffDisplay === "list"
+                      ? "border-secondary bg-[var(--accent-soft)] text-secondary"
+                      : "border-[var(--line)] bg-white"
+                  }`}
+                >
+                  Changed bars ({changedRanges.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDiffDisplay("text")}
+                  className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
+                    diffDisplay === "text"
+                      ? "border-secondary bg-[var(--accent-soft)] text-secondary"
+                      : "border-[var(--line)] bg-white"
+                  }`}
+                >
+                  Text summary
+                </button>
               </div>
-              {viewMode === "diff" && diffData && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {canVisualDiff && (
-                    <button
-                      type="button"
-                      onClick={() => setDiffDisplay("split")}
-                      className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-                        diffDisplay === "split"
-                          ? "border-secondary bg-[var(--accent-soft)] text-secondary"
-                          : "border-[var(--line)] bg-white"
-                      }`}
-                    >
-                      Sheet music view
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => setDiffDisplay("list")}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-                      diffDisplay === "list"
-                        ? "border-secondary bg-[var(--accent-soft)] text-secondary"
-                        : "border-[var(--line)] bg-white"
-                    }`}
-                  >
-                    Changed bars ({changedRanges.length})
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setDiffDisplay("text")}
-                    className={`rounded-md border px-2.5 py-1 text-xs font-medium ${
-                      diffDisplay === "text"
-                        ? "border-secondary bg-[var(--accent-soft)] text-secondary"
-                        : "border-[var(--line)] bg-white"
-                    }`}
-                  >
-                    Text summary
-                  </button>
-                </div>
+            )}
+          </div>
+
+          {viewMode === "compare" && (
+            <div className="flex flex-wrap items-center gap-2.5 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2.5 text-xs">
+              <label
+                htmlFor="compare-version-select"
+                className="shrink-0 font-semibold text-[var(--ink-2)]"
+              >
+                Compare against:
+              </label>
+              <select
+                id="compare-version-select"
+                value={compareHash}
+                onChange={(e) => {
+                  setCompareHash(e.target.value);
+                  setDiffSide("after");
+                }}
+                className="h-8 min-w-[240px] flex-1 rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-2.5 text-xs text-[var(--ink)] outline-none focus:border-primary"
+              >
+                <option value="">
+                  {historyLoadedKey !== historyFetchKey
+                    ? "Loading saved versions..."
+                    : selectableCompareCommits.length === 0
+                      ? "No other saved versions available"
+                      : "Choose a version from history..."}
+                </option>
+                {selectableCompareCommits.map((c) => {
+                  const who = c.author?.username ?? "Former member";
+                  return (
+                    <option key={c.hash} value={c.hash}>
+                      [{displayBranch(c.branch)}] {c.message} — {who} ·{" "}
+                      {fmtShortDate(c.createdAt)}
+                    </option>
+                  );
+                })}
+              </select>
+              {compareHash && (
+                <button
+                  type="button"
+                  onClick={() => onOpenCommit(compareHash)}
+                  className="shrink-0 rounded-md border border-[var(--line)] bg-white px-2.5 py-1 text-xs font-medium text-secondary hover:border-primary"
+                >
+                  Open compared score
+                </button>
               )}
             </div>
           )}
 
-          {viewMode === "diff" && parentHash ? (
-            diffLoading ? (
+          {isDiffView ? (
+            !activeBaseHash ? (
+              <div className="rounded-xl border border-[var(--line)] bg-white p-8 text-center">
+                <div className="text-sm font-semibold text-[var(--ink)]">
+                  Pick a version to compare against
+                </div>
+                <p className="mt-1 text-xs text-[var(--ink-3)]">
+                  Choose any other saved version from the dropdown above to see
+                  what changed bar by bar.
+                </p>
+              </div>
+            ) : diffLoading ? (
               <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[var(--line)] bg-white py-16 text-center">
                 <EngravingLoader />
                 <div>
@@ -443,7 +612,7 @@ export default function ScoreView({
                       {diffTextOutput}
                     </pre>
                   </div>
-                ) : diffDisplay === "split" && canVisualDiff && parentMusicXmlFile && musicXmlFile ? (
+                ) : diffDisplay === "split" && canVisualDiff && baseMusicXmlFile && musicXmlFile ? (
                   <div className="space-y-3">
                     {measureRangesOnly.length > 0 && (
                       <div className="flex flex-wrap items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-4 py-2 text-xs">
@@ -484,13 +653,14 @@ export default function ScoreView({
                           <button
                             type="button"
                             onClick={() => setDiffSide("before")}
-                            className={`rounded-md px-3 py-1.5 font-semibold transition ${
+                            className={`max-w-[220px] truncate rounded-md px-3 py-1.5 font-semibold transition ${
                               diffSide === "before"
                                 ? "bg-[var(--del-bg)] text-[var(--del)] shadow-sm ring-1 ring-[var(--del)]/35"
                                 : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                             }`}
+                            title={baseSideLabel}
                           >
-                            Previous version
+                            {baseSideLabel}
                           </button>
                           <button
                             type="button"
@@ -506,7 +676,7 @@ export default function ScoreView({
                         </div>
                         <span className="text-[11px] text-[var(--ink-3)]">
                           {diffSide === "before"
-                            ? "Viewing previous version (removed & edited markings in red)"
+                            ? `Viewing ${viewMode === "compare" ? "compared" : "previous"} version (removed & edited markings in red)`
                             : "Viewing this version (added & edited markings in green)"}
                         </span>
                       </div>
@@ -514,12 +684,12 @@ export default function ScoreView({
                         projectId={projectId}
                         sha256={
                           diffSide === "before"
-                            ? parentMusicXmlFile.sha256
+                            ? baseMusicXmlFile.sha256
                             : musicXmlFile.sha256
                         }
                         path={
                           diffSide === "before"
-                            ? parentMusicXmlFile.path
+                            ? baseMusicXmlFile.path
                             : musicXmlFile.path
                         }
                         highlightMeasures={changedMeasureSet}

@@ -108,6 +108,10 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-09, `main`:** Arbitrary commit comparison ("Compare with another"), Version Map two-node compare flow, and Version Map card metadata overflow fix.
+    - Extended `commitDiff` (`src/lib/projects/commit-diff.ts`) and `GET /api/projects/[id]/commits/[hash]/diff` (`route.ts`) to accept an optional `?base=<hash>` query param for diffing against any commit in the project.
+    - Added a `"Compare with another"` tab next to `"Compare with previous"` in `ScoreView.tsx` with a history version selector across active drafts, and wired `initialCompareHash` from `ProjectWorkspace.tsx`.
+    - Updated `VersionTreeView.tsx` with a `"Compare score"` button in the selected-node inspector (highlighting the 1st and 2nd selected nodes with `"1ST"`/`"2ND"` badges, a comparison arc, and a confirmation bar that opens the 1st score diffed against the 2nd) and redesigned detail cards (`170×78`, hairline divider, truncated author on its own line, date below) plus truncated inspector usernames so metadata never overflows.
 - **2026-12-09, `main`:** Granular per-engraving OSMD diff coloring and MuseScore "Untitled score" title fix.
     - Added `src/lib/ui/musicxmlTitle.ts` (`extractMusicXmlTitle`, `resolveSheetTitle`) and wired `ScoreSheetViewer.tsx` (using `MXLHelper.MXLtoXMLstring` for `.mxl`) so MuseScore 4 scores whose `<work-title>` is `"Untitled score"` resolve their real `<credit-type>title</credit-type>` before OSMD renders.
     - Added `src/lib/ui/scoreDiffColoring.ts` (`applyGranularDiffColoring`) and wired `diffChanges`, `diffSide`, and `peerMeasureCount` from `ScoreView.tsx` and `PullRequestDetail.tsx` into `ScoreSheetViewer.tsx`: edited notes/chords/ties/slurs/beams/modifiers/expressions/stave-modifiers are recolored directly green/red on OSMD's SVG, whole added/deleted measures turn the entire measure engraving green/red instead of highlighting behind it, and unmatched expression changes show a subtle top accent bar.

@@ -21,7 +21,8 @@ const ENGINE_TIMEOUT_MS = 45_000;
 export type CommitDiffDeps = { db?: PrismaClient; engine?: EngineDeps; download?: typeof downloadBlob };
 
 /**
- * GET /api/projects/:id/commits/:hash/diff — what this commit changed relative to its first parent.
+ * GET /api/projects/:id/commits/:hash/diff — what this commit changed relative to its first parent,
+ * or relative to an explicit `baseHash` when `?base=<hash>` is provided.
  * Returns the same notation/audio/metadata diff shape as GET /pulls/:number/changes.
  */
 export async function commitDiff(
@@ -29,6 +30,7 @@ export async function commitDiff(
   projectId: string,
   hash: string,
   deps: CommitDiffDeps = {},
+  baseHash?: string,
 ): Promise<CommitDiffResponse> {
   const { db = getDb(), engine = engineDeps(), download = downloadBlob } = deps;
   await requireProjectRole(userId, projectId, "viewer", db);
@@ -47,7 +49,16 @@ export async function commitDiff(
   });
   if (!commit) throw notFound("Commit");
 
-  const parent = commit.parents[0]?.parent ?? null;
+  let parent: { id: string; hash: string } | null =
+    commit.parents[0]?.parent ?? null;
+  if (baseHash) {
+    const explicitBase = await db.commit.findUnique({
+      where: { projectId_hash: { projectId, hash: baseHash } },
+      select: { id: true, hash: true },
+    });
+    if (!explicitBase) throw notFound("Base commit");
+    parent = explicitBase;
+  }
   const [parentTree, headTree] = await Promise.all([
     treeOf(db, parent?.id ?? null),
     treeOf(db, commit.id),

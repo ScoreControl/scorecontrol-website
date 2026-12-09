@@ -16,10 +16,16 @@ type TreeNode = CommitSummary & {
   col: number;
 };
 
-const COL_W = 190;
-const LANE_H = 135;
+const COL_W = 206;
+const LANE_H = 148;
 const X0 = 170;
 const Y0 = 90;
+
+function truncateText(text: string, maxLen: number): string {
+  const trimmed = text.trim();
+  if (trimmed.length <= maxLen) return trimmed;
+  return `${trimmed.slice(0, Math.max(1, maxLen - 1)).trimEnd()}…`;
+}
 
 function wrapTitle(msg: string, maxLen = 22): [string, string] {
   const words = msg.split(/\s+/);
@@ -32,11 +38,9 @@ function wrapTitle(msg: string, maxLen = 22): [string, string] {
       lines[lines.length - 1] = (`${last} ${w}`).trim();
     }
   }
-  const second = lines[1] ?? "";
-  return [
-    lines[0],
-    second.length > maxLen ? `${second.slice(0, maxLen - 1)}…` : second,
-  ];
+  const first = truncateText(lines[0] ?? "", maxLen);
+  const second = truncateText(lines[1] ?? "", maxLen);
+  return [first, second];
 }
 
 export default function VersionTreeView({
@@ -44,12 +48,14 @@ export default function VersionTreeView({
   branches,
   refreshKey,
   onOpenCommit,
+  onCompareCommits,
   onStartPullRequest,
 }: {
   projectId: string;
   branches: Branch[];
   refreshKey: number;
   onOpenCommit: (hash: string) => void;
+  onCompareCommits: (firstHash: string, secondHash: string) => void;
   onStartPullRequest: (fromBranch: string, intoBranch: string) => void;
 }) {
   const activeBranches = useMemo(
@@ -63,6 +69,10 @@ export default function VersionTreeView({
   const loading = loadedKey !== fetchKey;
   const [query, setQuery] = useState("");
   const [selectedHash, setSelectedHash] = useState<string | null>(null);
+  const [comparePick, setComparePick] = useState<{
+    firstHash: string;
+    secondHash: string | null;
+  } | null>(null);
   const [view, setView] = useState({ k: 1, tx: 0, ty: 0 });
   const svgRef = useRef<SVGSVGElement | null>(null);
   const dragRef = useRef<{
@@ -120,6 +130,7 @@ export default function VersionTreeView({
         if (active) {
           setNodes(finalNodes);
           setSelectedHash(null);
+          setComparePick(null);
           setError("");
           setLoadedKey(fetchKey);
         }
@@ -205,6 +216,12 @@ export default function VersionTreeView({
   }
 
   const selectedNode = selectedHash ? nodeMap.get(selectedHash) ?? null : null;
+  const compareFirstNode = comparePick
+    ? nodeMap.get(comparePick.firstHash) ?? null
+    : null;
+  const compareSecondNode = comparePick?.secondHash
+    ? nodeMap.get(comparePick.secondHash) ?? null
+    : null;
   const qLower = query.trim().toLowerCase();
   const zoomMode =
     view.k < 0.55 ? "overview" : view.k < 1.1 ? "drafts" : "detail";
@@ -379,18 +396,42 @@ export default function VersionTreeView({
               }),
             )}
 
+            {compareFirstNode && compareSecondNode && (() => {
+              const x1 = X0 + compareFirstNode.col * COL_W;
+              const y1 = Y0 + compareFirstNode.lane * LANE_H;
+              const x2 = X0 + compareSecondNode.col * COL_W;
+              const y2 = Y0 + compareSecondNode.lane * LANE_H;
+              const midX = (x1 + x2) / 2;
+              const lift = Math.min(90, Math.max(36, Math.hypot(x2 - x1, y2 - y1) * 0.2));
+              const midY = Math.min(y1, y2) - lift;
+              return (
+                <path
+                  d={`M${x1},${y1} Q${midX},${midY} ${x2},${y2}`}
+                  fill="none"
+                  stroke="var(--add)"
+                  strokeWidth={2.5}
+                  strokeDasharray="6 5"
+                  strokeLinecap="round"
+                  opacity={0.85}
+                />
+              );
+            })()}
+
             {nodes.map((n) => {
               const x = X0 + n.col * COL_W;
               const y = Y0 + n.lane * LANE_H;
               const isHead = activeBranches.some((b) => b.headHash === n.hash);
               const isSel = selectedHash === n.hash;
+              const isCompareFirst = comparePick?.firstHash === n.hash;
+              const isCompareSecond = comparePick?.secondHash === n.hash;
               const authorName = n.author?.username ?? "Former member";
               const hit =
                 !qLower ||
                 `${n.message} ${n.shortHash} ${authorName} ${n.branch} ${displayBranch(n.branch)}`
                   .toLowerCase()
                   .includes(qLower);
-              const [l0, l1] = wrapTitle(n.message);
+              const [l0, l1] = wrapTitle(n.message, 22);
+              const shortAuthor = truncateText(authorName, 21);
 
               return (
                 <g
@@ -401,29 +442,85 @@ export default function VersionTreeView({
                   className="cursor-pointer"
                   onClick={(e) => {
                     e.stopPropagation();
+                    if (comparePick) {
+                      if (n.hash === comparePick.firstHash) return;
+                      setComparePick({
+                        firstHash: comparePick.firstHash,
+                        secondHash: n.hash,
+                      });
+                      return;
+                    }
                     setSelectedHash(n.hash);
                   }}
                 >
-                  {isSel && (
+                  {(isSel || isCompareFirst || isCompareSecond) && (
                     <circle
-                      r={19}
-                      fill="none"
-                      stroke="var(--accent)"
-                      strokeWidth={2}
-                      strokeDasharray="3 3"
+                      r={isCompareFirst || isCompareSecond ? 21 : 19}
+                      fill={
+                        isCompareFirst
+                          ? "rgba(62, 83, 126, 0.12)"
+                          : isCompareSecond
+                            ? "rgba(27, 122, 67, 0.14)"
+                            : "none"
+                      }
+                      stroke={
+                        isCompareSecond ? "var(--add)" : "var(--accent)"
+                      }
+                      strokeWidth={isCompareFirst || isCompareSecond ? 2.5 : 2}
+                      strokeDasharray={
+                        isCompareFirst || isCompareSecond ? undefined : "3 3"
+                      }
                     />
                   )}
                   <circle
                     r={10}
-                    fill={isSel ? "var(--accent-soft)" : "var(--surface)"}
-                    stroke={branchColor(n.branch)}
+                    fill={
+                      isCompareFirst
+                        ? "var(--accent)"
+                        : isCompareSecond
+                          ? "var(--add)"
+                          : isSel
+                            ? "var(--accent-soft)"
+                            : "var(--surface)"
+                    }
+                    stroke={
+                      isCompareFirst
+                        ? "var(--accent)"
+                        : isCompareSecond
+                          ? "var(--add)"
+                          : branchColor(n.branch)
+                    }
                     strokeWidth={3.5}
                   />
-                  {n.parents.length > 1 && (
+                  {n.parents.length > 1 && !isCompareFirst && !isCompareSecond && (
                     <circle r={4} fill={branchColor(n.branch)} />
                   )}
 
-                  {isHead && zoomMode !== "overview" && (
+                  {(isCompareFirst || isCompareSecond) && (
+                    <g transform="translate(0 -32)">
+                      <rect
+                        x={-20}
+                        y={-10}
+                        width={40}
+                        height={16}
+                        rx={8}
+                        fill={isCompareSecond ? "var(--add)" : "var(--accent)"}
+                      />
+                      <text
+                        y={1}
+                        textAnchor="middle"
+                        style={{
+                          font: "700 9px var(--font-mono), monospace",
+                          fill: "#ffffff",
+                          letterSpacing: "0.06em",
+                        }}
+                      >
+                        {isCompareFirst ? "1ST" : "2ND"}
+                      </text>
+                    </g>
+                  )}
+
+                  {isHead && zoomMode !== "overview" && !isCompareFirst && !isCompareSecond && (
                     <text
                       y={-18}
                       textAnchor="middle"
@@ -452,18 +549,28 @@ export default function VersionTreeView({
 
                   {zoomMode === "detail" && (
                     <g>
+                      <title>
+                        {n.message} — {authorName} · {fmtShortDate(n.createdAt)}
+                      </title>
                       <rect
-                        x={-78}
+                        x={-85}
                         y={20}
-                        width={156}
-                        height={72}
-                        rx={8}
+                        width={170}
+                        height={78}
+                        rx={9}
                         fill="var(--surface)"
-                        stroke="var(--line)"
+                        stroke={
+                          isCompareFirst
+                            ? "var(--accent)"
+                            : isCompareSecond
+                              ? "var(--add)"
+                              : "var(--line)"
+                        }
+                        strokeWidth={isCompareFirst || isCompareSecond ? 1.8 : 1}
                       />
                       <text
-                        x={-68}
-                        y={40}
+                        x={-73}
+                        y={38}
                         style={{
                           font: "600 12px var(--font-display), serif",
                           fill: "var(--ink)",
@@ -471,25 +578,45 @@ export default function VersionTreeView({
                       >
                         {l0}
                       </text>
+                      {l1 && (
+                        <text
+                          x={-73}
+                          y={52}
+                          style={{
+                            font: "600 12px var(--font-display), serif",
+                            fill: "var(--ink)",
+                          }}
+                        >
+                          {l1}
+                        </text>
+                      )}
+                      <line
+                        x1={-73}
+                        x2={73}
+                        y1={61}
+                        y2={61}
+                        stroke="var(--line-2)"
+                        strokeWidth={1}
+                      />
                       <text
-                        x={-68}
-                        y={54}
+                        x={-73}
+                        y={75}
                         style={{
-                          font: "600 12px var(--font-display), serif",
-                          fill: "var(--ink)",
+                          font: "500 10px var(--font-sans), sans-serif",
+                          fill: "var(--ink-2)",
                         }}
                       >
-                        {l1}
+                        {shortAuthor}
                       </text>
                       <text
-                        x={-68}
-                        y={74}
+                        x={-73}
+                        y={88}
                         style={{
                           font: "500 9px var(--font-mono), monospace",
                           fill: "var(--ink-3)",
                         }}
                       >
-                        {authorName} · {fmtShortDate(n.createdAt)}
+                        {fmtShortDate(n.createdAt)}
                       </text>
                     </g>
                   )}
@@ -528,7 +655,66 @@ export default function VersionTreeView({
           </button>
         </div>
 
-        {selectedNode && (
+        {comparePick && compareFirstNode && (
+          <div className="absolute left-1/2 top-3 z-10 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-wrap items-center gap-2.5 rounded-xl border border-secondary/30 bg-white/95 px-4 py-2.5 text-xs shadow-lg backdrop-blur-sm">
+            {!compareSecondNode ? (
+              <>
+                <span className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-secondary font-mono text-[10px] font-bold text-white">
+                  1
+                </span>
+                <span className="text-[var(--ink)]">
+                  Comparing{" "}
+                  <strong className="font-semibold">
+                    {truncateText(compareFirstNode.message, 32)}
+                  </strong>{" "}
+                  — click another version in the map to compare against.
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setComparePick(null)}
+                  className="ml-auto rounded-md border border-[var(--line)] px-2.5 py-1 text-xs font-medium text-[var(--ink-2)] hover:border-primary hover:text-[var(--ink)]"
+                >
+                  Cancel
+                </button>
+              </>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-1.5 text-[var(--ink)]">
+                  <span className="rounded bg-[var(--accent-soft)] px-2 py-0.5 font-semibold text-secondary">
+                    1st: {truncateText(compareFirstNode.message, 24)}
+                  </span>
+                  <span className="text-[var(--ink-3)]">vs</span>
+                  <span className="rounded bg-[var(--add-bg)] px-2 py-0.5 font-semibold text-[var(--add)]">
+                    2nd: {truncateText(compareSecondNode.message, 24)}
+                  </span>
+                </div>
+                <div className="ml-auto flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onCompareCommits(
+                        compareFirstNode.hash,
+                        compareSecondNode.hash,
+                      )
+                    }
+                    className="rounded-md bg-secondary px-3 py-1 text-xs font-semibold text-white hover:bg-secondary/90"
+                  >
+                    Confirm comparison
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setComparePick(null)}
+                    className="rounded-md border border-[var(--line)] px-2.5 py-1 text-xs font-medium text-[var(--ink-2)] hover:border-primary hover:text-[var(--ink)]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
+
+        {selectedNode && !comparePick && (
           <div className="absolute right-3 top-3 max-h-[calc(100%-24px)] w-80 overflow-y-auto rounded-xl border border-[var(--line)] bg-white p-4 shadow-xl">
             <div className="flex items-center justify-between gap-2">
               <div className="eyebrow">Saved Version</div>
@@ -557,9 +743,9 @@ export default function VersionTreeView({
                 </span>
               )}
             </div>
-            <div className="mt-3 flex items-center gap-2 text-xs text-[var(--ink-2)]">
+            <div className="mt-3 flex min-w-0 items-center gap-2 text-xs text-[var(--ink-2)]">
               <span
-                className="inline-grid h-5 w-5 place-items-center rounded-full text-[9px] font-semibold text-white"
+                className="inline-grid h-5 w-5 shrink-0 place-items-center rounded-full text-[9px] font-semibold text-white"
                 style={{
                   backgroundColor: avatarInfo(
                     selectedNode.author?.username ?? "Former member",
@@ -571,9 +757,16 @@ export default function VersionTreeView({
                     .initials
                 }
               </span>
-              <span>{selectedNode.author?.username ?? "Former member"}</span>
-              <span>·</span>
-              <span>{fmtShortDate(selectedNode.createdAt)}</span>
+              <span
+                className="min-w-0 truncate"
+                title={selectedNode.author?.username ?? "Former member"}
+              >
+                {selectedNode.author?.username ?? "Former member"}
+              </span>
+              <span className="shrink-0">·</span>
+              <span className="shrink-0">
+                {fmtShortDate(selectedNode.createdAt)}
+              </span>
             </div>
             <div className="mt-4 flex flex-wrap gap-2">
               <button
@@ -583,6 +776,21 @@ export default function VersionTreeView({
               >
                 Open score
               </button>
+              {nodes.length > 1 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComparePick({
+                      firstHash: selectedNode.hash,
+                      secondHash: null,
+                    });
+                    setSelectedHash(null);
+                  }}
+                  className="rounded-md border border-secondary/35 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-secondary hover:border-secondary"
+                >
+                  Compare score
+                </button>
+              )}
               {selectedNode.branch !== "main" &&
                 activeBranches.some((b) => b.headHash === selectedNode.hash) && (
                   <button

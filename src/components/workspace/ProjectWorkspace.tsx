@@ -40,6 +40,9 @@ export default function ProjectWorkspace({
   const [selectedCommitHash, setSelectedCommitHash] = useState<string | null>(
     null,
   );
+  const [compareTargetHash, setCompareTargetHash] = useState<string | null>(
+    null,
+  );
   const [selectedPullNumber, setSelectedPullNumber] = useState<number | null>(
     null,
   );
@@ -261,6 +264,7 @@ export default function ProjectWorkspace({
                   onClick={() => {
                     setActiveTab(t.id);
                     setSelectedCommitHash(null);
+                    setCompareTargetHash(null);
                     setSelectedPullNumber(null);
                   }}
                   aria-current={current ? "page" : undefined}
@@ -291,6 +295,7 @@ export default function ProjectWorkspace({
               onChange={(e) => {
                 setSelectedBranch(e.target.value);
                 setSelectedCommitHash(null);
+                setCompareTargetHash(null);
               }}
               className="h-8 rounded-md border border-[var(--line)] bg-white px-2.5 text-xs font-medium"
             >
@@ -333,9 +338,17 @@ export default function ProjectWorkspace({
             projectId={project.id}
             commitHash={selectedCommitHash}
             branch={selectedBranch}
+            branches={branches}
             role={project.role}
-            onBack={() => setSelectedCommitHash(null)}
-            onOpenCommit={(h) => setSelectedCommitHash(h)}
+            initialCompareHash={compareTargetHash}
+            onBack={() => {
+              setSelectedCommitHash(null);
+              setCompareTargetHash(null);
+            }}
+            onOpenCommit={(h) => {
+              setSelectedCommitHash(h);
+              setCompareTargetHash(null);
+            }}
             onCreateBranchFrom={(h) => {
               setBranchError("");
               setNewBranchFromHash(h);
@@ -351,7 +364,10 @@ export default function ProjectWorkspace({
             role={project.role}
             refreshKey={refreshKey}
             onSelectBranch={(name) => setSelectedBranch(name)}
-            onOpenCommit={(h) => setSelectedCommitHash(h)}
+            onOpenCommit={(h) => {
+              setSelectedCommitHash(h);
+              setCompareTargetHash(null);
+            }}
             onStartPullRequest={(from, into) => {
               setPrPrefill({ source: from, target: into });
               setSelectedPullNumber(null);
@@ -368,7 +384,14 @@ export default function ProjectWorkspace({
             projectId={project.id}
             branches={branches}
             refreshKey={refreshKey}
-            onOpenCommit={(h) => setSelectedCommitHash(h)}
+            onOpenCommit={(h) => {
+              setSelectedCommitHash(h);
+              setCompareTargetHash(null);
+            }}
+            onCompareCommits={(firstHash, secondHash) => {
+              setSelectedCommitHash(firstHash);
+              setCompareTargetHash(secondHash);
+            }}
             onStartPullRequest={(from, into) => {
               setPrPrefill({ source: from, target: into });
               setSelectedPullNumber(null);

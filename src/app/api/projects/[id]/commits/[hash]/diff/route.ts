@@ -9,8 +9,9 @@ export const GET = (
 ) =>
   withApiRoute(request, async (caller) => {
     const { id, hash } = await params;
+    const baseHash = request.nextUrl.searchParams.get("base")?.trim() || undefined;
     await enforceSubjectLimit("suggest", caller.id);
-    return apiJson(await commitDiff(caller.id, id, hash));
+    return apiJson(await commitDiff(caller.id, id, hash, {}, baseHash));
   });
 
 /** Seconds. Large multi-part scores (1+ MB MusicXML) plus Python cold start can take 15–30 s. */
