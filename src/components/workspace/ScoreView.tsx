@@ -71,6 +71,10 @@ export default function ScoreView({
   const [diffError, setDiffError] = useState("");
   const [diffDisplay, setDiffDisplay] = useState<"split" | "list" | "text">("split");
   const [diffSide, setDiffSide] = useState<"before" | "after">("after");
+  const [measureCounts, setMeasureCounts] = useState<{
+    before?: number;
+    after?: number;
+  }>({});
   const [showMeasureOps, setShowMeasureOps] = useState(false);
   const [focusedRangeId, setFocusedRangeId] = useState<string>("all");
   const loading = loadedKey !== fetchKey;
@@ -502,8 +506,8 @@ export default function ScoreView({
                         </div>
                         <span className="text-[11px] text-[var(--ink-3)]">
                           {diffSide === "before"
-                            ? "Viewing previous version (changed bars highlighted in red)"
-                            : "Viewing this version (changed bars highlighted in green)"}
+                            ? "Viewing previous version (removed & edited markings in red)"
+                            : "Viewing this version (added & edited markings in green)"}
                         </span>
                       </div>
                       <ScoreSheetViewer
@@ -520,6 +524,20 @@ export default function ScoreView({
                         }
                         highlightMeasures={changedMeasureSet}
                         highlightTone={diffSide === "before" ? "removed" : "added"}
+                        diffChanges={diffData.score.changes}
+                        diffSide={diffSide}
+                        peerMeasureCount={
+                          diffSide === "before"
+                            ? measureCounts.after
+                            : measureCounts.before
+                        }
+                        onMeasuresLoaded={(count) =>
+                          setMeasureCounts((prev) =>
+                            prev[diffSide] === count
+                              ? prev
+                              : { ...prev, [diffSide]: count },
+                          )
+                        }
                         fromMeasure={
                           activeRange?.from !== null && activeRange?.from !== undefined
                             ? Math.max(1, activeRange.from - 1)

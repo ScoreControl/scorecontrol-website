@@ -108,6 +108,10 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-09, `main`:** Granular per-engraving OSMD diff coloring and MuseScore "Untitled score" title fix.
+    - Added `src/lib/ui/musicxmlTitle.ts` (`extractMusicXmlTitle`, `resolveSheetTitle`) and wired `ScoreSheetViewer.tsx` (using `MXLHelper.MXLtoXMLstring` for `.mxl`) so MuseScore 4 scores whose `<work-title>` is `"Untitled score"` resolve their real `<credit-type>title</credit-type>` before OSMD renders.
+    - Added `src/lib/ui/scoreDiffColoring.ts` (`applyGranularDiffColoring`) and wired `diffChanges`, `diffSide`, and `peerMeasureCount` from `ScoreView.tsx` and `PullRequestDetail.tsx` into `ScoreSheetViewer.tsx`: edited notes/chords/ties/slurs/beams/modifiers/expressions/stave-modifiers are recolored directly green/red on OSMD's SVG, whole added/deleted measures turn the entire measure engraving green/red instead of highlighting behind it, and unmatched expression changes show a subtle top accent bar.
+    - Added unit tests in `tests/ui/musicxmlTitle.test.ts` and `tests/ui/scoreDiffColoring.test.ts`.
 - **2026-12-08, `main`:** Added interactive musical staff canvas background (`src/app/components/InteractiveStaffBackground.tsx`, adapted from `test.html`) across public, auth, and dashboard pages, and refined navbar/brand styling.
     - Landing page (`src/app/page.tsx`): removed headphones artwork and bottom link bar, right-aligned `"compose together, bar by bar."` on a single full-width line until the viewport narrows, and added full-strength `hero` staff background (`mode="fill"`), strictly scoped below `Navbar` (`relative z-30`).
     - Navbar (`src/app/components/Navbar.tsx`, `src/app/components/NavbarUserMenu.tsx`): moved `About`, `Guide`, and `Download Plugin` links into the navbar for both signed-out and signed-in navigation; positioned `SCORECONTROL` (`Barlow_Condensed` via `src/app/fonts.ts`) to the right of the treble clef mark so the clef/staff remain visible, and unified links/buttons in `Geist Sans`.

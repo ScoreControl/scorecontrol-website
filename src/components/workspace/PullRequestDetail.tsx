@@ -206,6 +206,10 @@ export default function PullRequestDetail({
 
   const [diffMode, setDiffMode] = useState<"list" | "split" | "text">("list");
   const [diffSide, setDiffSide] = useState<"base" | "head">("head");
+  const [measureCounts, setMeasureCounts] = useState<{
+    base?: number;
+    head?: number;
+  }>({});
   const [conflictSide, setConflictSide] = useState<"ours" | "theirs">("ours");
   const [showMeasureOps, setShowMeasureOps] = useState(false);
   const [showConflictText, setShowConflictText] = useState(false);
@@ -1159,8 +1163,8 @@ export default function PullRequestDetail({
                   </div>
                   <span className="text-[11px] text-[var(--ink-3)]">
                     {diffSide === "base"
-                      ? "Viewing original version (changed bars highlighted in red)"
-                      : `Viewing ${sourceLabel} (changed bars highlighted in green)`}
+                      ? "Viewing original version (removed & edited markings in red)"
+                      : `Viewing ${sourceLabel} (added & edited markings in green)`}
                   </span>
                 </div>
                 <ScoreSheetViewer
@@ -1169,6 +1173,18 @@ export default function PullRequestDetail({
                   path={diffSide === "base" ? baseXml.path : headXml.path}
                   highlightMeasures={changedMeasureSet}
                   highlightTone={diffSide === "base" ? "removed" : "added"}
+                  diffChanges={changes.score.changes}
+                  diffSide={diffSide === "base" ? "before" : "after"}
+                  peerMeasureCount={
+                    diffSide === "base" ? measureCounts.head : measureCounts.base
+                  }
+                  onMeasuresLoaded={(count) =>
+                    setMeasureCounts((prev) =>
+                      prev[diffSide] === count
+                        ? prev
+                        : { ...prev, [diffSide]: count },
+                    )
+                  }
                   fromMeasure={
                     activeRange?.from !== null && activeRange?.from !== undefined
                       ? Math.max(1, activeRange.from - 1)

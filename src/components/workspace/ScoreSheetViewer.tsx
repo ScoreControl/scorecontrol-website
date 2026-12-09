@@ -2,11 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
+import type { ScoreChange } from "@/lib/ui/api";
 import {
   extractPlaybackEvents,
   ScorePlayer,
   type PlaybackState,
 } from "@/lib/ui/scoreAudio";
+import { isPlaceholderTitle, resolveSheetTitle } from "@/lib/ui/musicxmlTitle";
+import {
+  applyGranularDiffColoring,
+  type DiffSide,
+} from "@/lib/ui/scoreDiffColoring";
 
 export type HighlightTone = "changed" | "removed" | "added" | "conflict";
 
@@ -210,6 +216,11 @@ export default function ScoreSheetViewer({
   path,
   highlightMeasures,
   highlightTone = "changed",
+  diffChanges,
+  diffSide,
+  peerMeasureCount,
+  fallbackTitle,
+  onMeasuresLoaded,
   fromMeasure,
   toMeasure,
   compact = false,
@@ -221,6 +232,11 @@ export default function ScoreSheetViewer({
   path: string;
   highlightMeasures?: Set<number>;
   highlightTone?: HighlightTone;
+  diffChanges?: ScoreChange[];
+  diffSide?: DiffSide;
+  peerMeasureCount?: number | null;
+  fallbackTitle?: string | null;
+  onMeasuresLoaded?: (count: number) => void;
   fromMeasure?: number;
   toMeasure?: number;
   compact?: boolean;
@@ -430,6 +446,27 @@ export default function ScoreSheetViewer({
     [highlightKey],
   );
 
+  const effectiveDiffSide: DiffSide =
+    diffSide ??
+    (highlightTone === "removed"
+      ? "before"
+      : highlightTone === "added"
+        ? "after"
+        : "conflict");
+
+  const diffChangesKey = useMemo(() => {
+    if (!diffChanges || diffChanges.length === 0) return "";
+    return `${diffChanges.length}:${diffChanges
+      .slice(0, 40)
+      .map((c) => `${c.measure ?? ""}/${c.staff ?? ""}/${c.beat ?? ""}/${c.kind}`)
+      .join("|")}`;
+  }, [diffChanges]);
+
+  const onMeasuresLoadedRef = useRef(onMeasuresLoaded);
+  useEffect(() => {
+    onMeasuresLoadedRef.current = onMeasuresLoaded;
+  }, [onMeasuresLoaded]);
+
   // Effect 1: Load and parse the MusicXML/.mxl blob ONCE per score (never re-parsed on page turns).
   useEffect(() => {
     let cancelled = false;
@@ -445,10 +482,11 @@ export default function ScoreSheetViewer({
 
     (async () => {
       try {
-        const [blob, { OpenSheetMusicDisplay: OSMD }] = await Promise.all([
+        const [blob, osmdMod] = await Promise.all([
           fetchScoreBlob(projectId, sha256),
           import("opensheetmusicdisplay"),
         ]);
+        const { OpenSheetMusicDisplay: OSMD, MXLHelper } = osmdMod;
         if (cancelled || !scratchRef.current) return;
 
         scratchRef.current.innerHTML = "";
@@ -471,11 +509,47 @@ export default function ScoreSheetViewer({
 
         osmdRef.current = instance;
         const sheet = instance.Sheet;
+
+        // MuseScore 4 often exports `<work-title>Untitled score</work-title>` while
+        // storing the visual Title frame in `<credit><credit-type>title</credit-type>`.
+        // OSMD ignores `<credit-type>title</credit-type>` whenever `<work-title>` is
+        // non-empty, so patch `sheet.TitleString` before rendering.
+        if (sheet && isPlaceholderTitle(sheet.TitleString)) {
+          let xmlText: string | null = null;
+          try {
+            const headBytes = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+            const isZip =
+              headBytes.length >= 2 && headBytes[0] === 0x50 && headBytes[1] === 0x4b;
+            if (isZip && MXLHelper?.MXLtoXMLstring) {
+              xmlText = await MXLHelper.MXLtoXMLstring(blob);
+            } else {
+              xmlText = await blob.text();
+            }
+          } catch {
+            xmlText = null;
+          }
+          const resolvedTitle = resolveSheetTitle(
+            sheet.TitleString,
+            xmlText,
+            fallbackTitle,
+          );
+          if (resolvedTitle) {
+            sheet.TitleString = resolvedTitle;
+          }
+        }
+
+        const measureCount = sheet?.SourceMeasures?.length ?? 0;
         setMeta({
-          title: sheet?.TitleString || path.split("/").pop() || "Score",
+          title:
+            (sheet?.TitleString && !isPlaceholderTitle(sheet.TitleString)
+              ? sheet.TitleString
+              : fallbackTitle) ||
+            path.split("/").pop() ||
+            "Score",
           parts: sheet?.Instruments?.length ?? 0,
-          measures: sheet?.SourceMeasures?.length ?? 0,
+          measures: measureCount,
         });
+        onMeasuresLoadedRef.current?.(measureCount);
 
         // Load continuous playback for the full score (or the externally bounded excerpt).
         const extracted = extractPlaybackEvents(
@@ -510,7 +584,7 @@ export default function ScoreSheetViewer({
         }
       }
     };
-  }, [projectId, sha256, path, compact, isExternallyBounded, fromMeasure, toMeasure]);
+  }, [projectId, sha256, path, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
 
   // Effect 2: Render/swap the active page (instant if prerendered!) and prerender upcoming pages in the background.
   useEffect(() => {
@@ -519,8 +593,36 @@ export default function ScoreSheetViewer({
     const display = displayRef.current;
     if (!instance || !scratch || !display || sheetVersion === 0) return;
 
-    const layoutSig = `${sheetVersion}:${containerWidth}:${zoom}:${highlightKey}:${highlightTone}:${selectedMeasure?.measure ?? ""}`;
+    const layoutSig = `${sheetVersion}:${containerWidth}:${zoom}:${highlightKey}:${highlightTone}:${effectiveDiffSide}:${peerMeasureCount ?? ""}:${diffChangesKey}:${selectedMeasure?.measure ?? ""}`;
     const makeKey = (from?: number, to?: number) => `${layoutSig}:${from ?? 0}-${to ?? 0}`;
+
+    const decorateRenderedScratch = () => {
+      let overlayHighlights = highlightSet;
+      if (diffChanges && diffChanges.length > 0) {
+        const colored = applyGranularDiffColoring({
+          osmd: instance,
+          container: scratch,
+          changes: diffChanges,
+          side: effectiveDiffSide,
+          tone: highlightTone,
+          peerMeasureCount,
+        });
+        // Measures handled by granular/whole-measure engraving coloring do not need
+        // legacy background highlight boxes.
+        if (colored.size > 0) {
+          overlayHighlights = new Set(
+            Array.from(highlightSet).filter((m) => !colored.has(m)),
+          );
+        }
+      }
+      applyMeasureOverlays(
+        instance,
+        scratch,
+        overlayHighlights,
+        highlightTone,
+        selectedMeasure,
+      );
+    };
 
     const renderRangeToSvgs = (from?: number, to?: number): SVGElement[] => {
       const key = makeKey(from, to);
@@ -537,13 +639,7 @@ export default function ScoreSheetViewer({
       instance.Zoom = zoom / 100;
       instance.render();
 
-      applyMeasureOverlays(
-        instance,
-        scratch,
-        highlightSet,
-        highlightTone,
-        selectedMeasure,
-      );
+      decorateRenderedScratch();
 
       const svgs = Array.from(scratch.querySelectorAll("svg")).map(
         (svg) => svg.cloneNode(true) as SVGElement,
@@ -590,13 +686,7 @@ export default function ScoreSheetViewer({
       }
 
       const key = makeKey(startFrom, actualTo);
-      applyMeasureOverlays(
-        instance,
-        scratch,
-        highlightSet,
-        highlightTone,
-        selectedMeasure,
-      );
+      decorateRenderedScratch();
       const svgs = Array.from(scratch.querySelectorAll("svg")).map(
         (svg) => svg.cloneNode(true) as SVGElement,
       );
@@ -718,6 +808,10 @@ export default function ScoreSheetViewer({
     highlightKey,
     highlightSet,
     highlightTone,
+    diffChanges,
+    diffChangesKey,
+    effectiveDiffSide,
+    peerMeasureCount,
     selectedMeasure,
     pageSizeMode,
     isExternallyBounded,
