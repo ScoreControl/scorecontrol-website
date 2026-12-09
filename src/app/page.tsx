@@ -14,8 +14,13 @@ export default async function Home() {
       redirect(SETUP_PASSWORD_PATH);
     }
     return (
-      <SiteLayout user={user}>
-        <ProjectsDashboard user={user} />
+      <SiteLayout user={user} padded={false}>
+        <div className="relative isolate min-h-[calc(100vh-5rem)]">
+          <InteractiveStaffBackground variant="spotlight" mode="sticky" />
+          <div className="relative z-10 px-4 py-8 sm:px-6">
+            <ProjectsDashboard user={user} />
+          </div>
+        </div>
       </SiteLayout>
     );
   }

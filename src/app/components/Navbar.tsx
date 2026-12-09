@@ -11,16 +11,16 @@ export default function Navbar({ user }: { user?: NavUser | null }) {
       >
         <Link
           href={user ? "/projects" : "/"}
-          className="group relative block h-20 w-44 shrink-0 text-navbar-text focus-visible:outline-2 focus-visible:outline-offset-2"
+          className="group inline-flex h-20 shrink-0 items-center gap-1.5 text-navbar-text focus-visible:outline-2 focus-visible:outline-offset-2"
         >
           <img
             src="/images/navbar_trebleclef.png"
             alt=""
-            className="absolute inset-0 h-full w-full object-contain"
+            className="h-12 w-12 shrink-0 object-contain"
           />
 
           <span
-            className={`${heroFont.className} absolute inset-y-0 left-[34px] right-1 flex items-center justify-center text-2xl font-bold tracking-wide text-white transition group-hover:text-navbar-text`}
+            className={`${heroFont.className} text-2xl font-bold tracking-wide text-white transition group-hover:text-navbar-text`}
           >
             SCORECONTROL
           </span>

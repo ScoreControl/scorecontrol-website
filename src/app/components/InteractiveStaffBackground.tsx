@@ -2,7 +2,7 @@
 
 import { useEffect, useRef } from "react";
 
-export type StaffBackgroundVariant = "hero" | "subtle";
+export type StaffBackgroundVariant = "hero" | "subtle" | "spotlight";
 export type StaffBackgroundMode = "fill" | "sticky";
 
 export interface InteractiveStaffBackgroundProps {
@@ -19,6 +19,7 @@ interface VariantPreset {
   maxDisplacement: number;
   pullFactor: number;
   velocityFactor: number;
+  spotlightRadius?: number;
 }
 
 const PRESETS: Record<StaffBackgroundVariant, VariantPreset> = {
@@ -39,6 +40,16 @@ const PRESETS: Record<StaffBackgroundVariant, VariantPreset> = {
     maxDisplacement: 10,
     pullFactor: 0.16,
     velocityFactor: 0.18,
+  },
+  spotlight: {
+    inkRgb: "20, 27, 52",
+    restAlpha: 0.2,
+    maxActiveAlpha: 0.48,
+    interactionRadius: 48,
+    maxDisplacement: 12,
+    pullFactor: 0.2,
+    velocityFactor: 0.24,
+    spotlightRadius: 175,
   },
 };
 
@@ -261,6 +272,11 @@ export default function InteractiveStaffBackground({
     let pointerDirty = false;
     let rafId: number | null = null;
     let lastTime = performance.now();
+
+    const isSpotlight = typeof preset.spotlightRadius === "number";
+    let spotlightAlpha = 0;
+    let spotX = -9999;
+    let spotY = -9999;
 
     function buildStaves() {
       if (!canvas || width <= 0 || height <= 0) return;
@@ -736,6 +752,10 @@ export default function InteractiveStaffBackground({
     function render() {
       ctx.clearRect(0, 0, width, height);
 
+      if (isSpotlight && spotlightAlpha <= 0.002) {
+        return;
+      }
+
       for (let s = 0; s < staves.length; s++) {
         const staff = staves[s];
         const staffAlpha =
@@ -785,16 +805,52 @@ export default function InteractiveStaffBackground({
         drawTrebleClef(staff, staffAlpha);
         drawNotation(staff, staffAlpha);
       }
+
+      if (isSpotlight && preset.spotlightRadius) {
+        const radius = preset.spotlightRadius;
+        const grad = ctx.createRadialGradient(spotX, spotY, 0, spotX, spotY, radius);
+        grad.addColorStop(0, `rgba(0, 0, 0, ${spotlightAlpha})`);
+        grad.addColorStop(0.45, `rgba(0, 0, 0, ${spotlightAlpha * 0.65})`);
+        grad.addColorStop(0.78, `rgba(0, 0, 0, ${spotlightAlpha * 0.18})`);
+        grad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
+        ctx.save();
+        ctx.globalCompositeOperation = "destination-in";
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, width, height);
+        ctx.restore();
+      }
     }
 
     function animate(now: number) {
-      const dt = (now - lastTime) / 1000;
+      const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
+
+      let spotlightTransitioning = false;
+      if (isSpotlight) {
+        if (pointer.active) {
+          spotX = pointer.x;
+          spotY = pointer.y;
+          spotlightAlpha += (1 - spotlightAlpha) * Math.min(1, dt * 10);
+          if (spotlightAlpha > 0.995) {
+            spotlightAlpha = 1;
+          } else {
+            spotlightTransitioning = true;
+          }
+        } else if (spotlightAlpha > 0) {
+          spotlightAlpha = Math.max(0, spotlightAlpha - dt * 2.8);
+          if (spotlightAlpha > 0.002) {
+            spotlightTransitioning = true;
+          } else {
+            spotlightAlpha = 0;
+          }
+        }
+      }
 
       const anyAwake = stepPhysics(dt);
       render();
 
-      if (anyAwake || pointerDirty) {
+      if (anyAwake || pointerDirty || spotlightTransitioning) {
         pointerDirty = false;
         rafId = requestAnimationFrame(animate);
       } else {
@@ -809,9 +865,13 @@ export default function InteractiveStaffBackground({
     }
 
     function clearPointer() {
+      const wasActive = pointer.active;
       pointer.active = false;
       pointer.vx = 0;
       pointer.vy = 0;
+      if (isSpotlight && (wasActive || spotlightAlpha > 0)) {
+        ensureRunning();
+      }
     }
 
     function updatePointer(clientX: number, clientY: number) {

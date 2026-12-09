@@ -2,6 +2,7 @@ import Link from "next/link";
 import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
 import SiteLayout from "../components/SiteLayout";
 import { heroFont } from "../fonts";
+import EngravedDivider from "@/components/ui/EngravedDivider";
 import { getCurrentUser } from "@/lib/auth/user";
 
 type TeamMember = { name: string; role: string; lead?: boolean };
@@ -352,6 +353,8 @@ export default async function AboutPage() {
               </div>
             ))}
           </div>
+
+          <EngravedDivider className="mt-12" />
         </div>
       </section>
         </div>

@@ -28,6 +28,7 @@ import {
   formatDiffAsText,
   groupChangesByMeasureRange,
 } from "@/lib/ui/diffRanges";
+import EngravingLoader from "@/components/ui/EngravingLoader";
 import {
   displayBranch,
   formatBasis,
@@ -356,7 +357,7 @@ export default function ScoreView({
           {viewMode === "diff" && parentHash ? (
             diffLoading ? (
               <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[var(--line)] bg-white py-16 text-center">
-                <span className="inline-block h-7 w-7 animate-spin rounded-full border-[3px] border-secondary border-t-transparent" />
+                <EngravingLoader />
                 <div>
                   <div className="text-sm font-semibold text-[var(--ink)]">
                     Comparing versions bar by bar...

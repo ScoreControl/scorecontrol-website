@@ -26,6 +26,7 @@ import {
   formatLayer,
   formatPullStatus,
 } from "@/lib/ui/copy";
+import EngravingLoader from "@/components/ui/EngravingLoader";
 import ScoreSheetViewer from "./ScoreSheetViewer";
 
 type LayerBucket = { label: string; items: unknown[] };
@@ -467,7 +468,7 @@ export default function PullRequestDetail({
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[var(--line)] bg-white py-20 text-center">
-        <span className="inline-block h-7 w-7 animate-spin rounded-full border-[3px] border-secondary border-t-transparent" />
+        <EngravingLoader />
         <div>
           <div className="text-sm font-semibold text-[var(--ink)]">
             Loading proposal &amp; comparing bars...

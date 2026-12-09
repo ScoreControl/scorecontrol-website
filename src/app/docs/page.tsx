@@ -2,6 +2,7 @@ import Link from "next/link";
 import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
 import SiteLayout from "../components/SiteLayout";
 import { heroFont } from "../fonts";
+import EngravedDivider from "@/components/ui/EngravedDivider";
 import { getCurrentUser } from "@/lib/auth/user";
 
 export const PLUGIN_DOWNLOAD_URL =
@@ -424,6 +425,8 @@ export default async function DocsPage() {
               the website and the MuseScore plugin.
             </p>
           </section>
+
+          <EngravedDivider className="pt-2" />
         </div>
       </div>
         </div>

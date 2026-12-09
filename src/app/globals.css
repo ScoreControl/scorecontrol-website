@@ -35,10 +35,10 @@
 }
 
 @theme {
-  --color-primary: #5A97BF;
+  --color-primary: #6B89C0;
   --color-secondary: #3E537E;
   --color-navbar-background: #5C75A9;
-  --color-navbar-text: #C1DFF3;
+  --color-navbar-text: #D4E2F7;
 }
 
 body {
@@ -121,5 +121,153 @@ h3 {
 
   .hero-enter-tagline {
     animation-delay: 250ms;
+  }
+}
+
+/* Musical slur hover arc for navbar links */
+.nav-slur-path {
+  stroke-dasharray: 112;
+  stroke-dashoffset: 112;
+  opacity: 0;
+  transition:
+    stroke-dashoffset 240ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 180ms ease;
+}
+
+.group:hover .nav-slur-path,
+.group:focus-visible .nav-slur-path {
+  stroke-dashoffset: 0;
+  opacity: 0.9;
+}
+
+/* Engraving-style measure loader */
+@keyframes engrave-draw-staff {
+  0% {
+    stroke-dashoffset: 120;
+    opacity: 0;
+  }
+  18% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  84% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0;
+  }
+}
+
+@keyframes engrave-pop-barline {
+  0%,
+  12% {
+    opacity: 0;
+  }
+  24%,
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes engrave-pop-barline-end {
+  0%,
+  22% {
+    opacity: 0;
+  }
+  34%,
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes engrave-stamp-note-1 {
+  0%,
+  26% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  38%,
+  84% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+
+@keyframes engrave-stamp-note-2 {
+  0%,
+  40% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  52%,
+  84% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+
+@keyframes engrave-stamp-note-3 {
+  0%,
+  54% {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+  66%,
+  84% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .engrave-staff-line {
+    stroke-dasharray: 120;
+    animation: engrave-draw-staff 2.2s ease-in-out infinite;
+  }
+
+  .engrave-barline {
+    animation: engrave-pop-barline 2.2s ease-in-out infinite;
+  }
+
+  .engrave-barline-end {
+    animation: engrave-pop-barline-end 2.2s ease-in-out infinite;
+  }
+
+  .engrave-note-1 {
+    animation: engrave-stamp-note-1 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .engrave-note-2 {
+    animation: engrave-stamp-note-2 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+
+  .engrave-note-3 {
+    animation: engrave-stamp-note-3 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-slur-path {
+    transition: none;
   }
 }
