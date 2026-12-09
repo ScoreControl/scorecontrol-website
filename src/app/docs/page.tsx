@@ -35,9 +35,15 @@ export default async function DocsPage() {
             <div className="max-w-2xl">
               <div className="eyebrow">User Guide</div>
               <h1
-                className={`${heroFont.className} mt-2 text-5xl font-bold tracking-tight text-secondary sm:text-6xl`}
+                className={`${heroFont.className} mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-2 text-5xl font-bold tracking-tight text-secondary sm:text-6xl`}
               >
-                Using <span className="text-primary">SCORE</span>CONTROL
+                <span>Using</span>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src="/images/scorecontrol.svg"
+                  alt="SCORECONTROL"
+                  className="h-[0.72em] w-auto max-w-full translate-y-[0.02em]"
+                />
               </h1>
               <p className="mt-3 text-base leading-relaxed text-[var(--ink-2)]">
                 Save every stage of a piece, try alternate arrangements in

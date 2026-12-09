@@ -185,10 +185,13 @@ export default async function AboutPage() {
         <div className="mx-auto grid max-w-6xl items-center gap-10 px-6 py-14 lg:grid-cols-12 lg:py-20">
           <div className="lg:col-span-7">
             <div className="eyebrow">Built for composers &amp; arrangers</div>
-            <h1
-              className={`${heroFont.className} mt-2 text-6xl font-bold tracking-tight text-secondary sm:text-7xl`}
-            >
-              <span className="text-primary">SCORE</span>CONTROL
+            <h1 className="mt-3">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/images/scorecontrol.svg"
+                alt="SCORECONTROL"
+                className="h-11 w-auto max-w-full sm:h-14"
+              />
             </h1>
             <p
               className={`${heroFont.className} mt-4 max-w-xl text-2xl font-semibold leading-snug text-[var(--ink-2)] sm:text-3xl`}

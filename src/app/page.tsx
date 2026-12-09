@@ -33,11 +33,13 @@ export default async function Home() {
       >
         <InteractiveStaffBackground variant="hero" mode="fill" />
 
-        <h1
-          id="landing-title"
-          className={`${heroFont.className} hero-enter relative z-10 whitespace-nowrap text-[clamp(1.75rem,12vw,15rem)] font-bold leading-none text-secondary`}
-        >
-          <span className="text-primary">SCORE</span>CONTROL
+        <h1 id="landing-title" className="hero-enter relative z-10 w-full">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/images/scorecontrol.svg"
+            alt="SCORECONTROL"
+            className="h-[clamp(1.75rem,10.5vw,11.5rem)] w-auto max-w-full"
+          />
         </h1>
 
         <p

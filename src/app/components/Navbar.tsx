@@ -1,5 +1,4 @@
 import Link from "next/link";
-import { heroFont } from "../fonts";
 import NavbarUserMenu, { type NavUser } from "./NavbarUserMenu";
 
 export default function Navbar({ user }: { user?: NavUser | null }) {
@@ -11,19 +10,14 @@ export default function Navbar({ user }: { user?: NavUser | null }) {
       >
         <Link
           href={user ? "/projects" : "/"}
-          className="group inline-flex h-20 shrink-0 items-center gap-1.5 text-navbar-text focus-visible:outline-2 focus-visible:outline-offset-2"
+          className="group inline-flex h-20 shrink-0 items-center text-navbar-text focus-visible:outline-2 focus-visible:outline-offset-2"
         >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/images/navbar_trebleclef.png"
-            alt=""
-            className="h-12 w-12 shrink-0 object-contain"
+            src="/images/scorecontrol-white.svg"
+            alt="SCORECONTROL"
+            className="h-6 w-auto transition group-hover:opacity-85 sm:h-7"
           />
-
-          <span
-            className={`${heroFont.className} text-2xl font-bold tracking-wide text-white transition group-hover:text-navbar-text`}
-          >
-            SCORECONTROL
-          </span>
         </Link>
         <NavbarUserMenu user={user} />
       </nav>
