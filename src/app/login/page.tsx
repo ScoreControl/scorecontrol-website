@@ -3,7 +3,9 @@
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
 import SiteLayout from "../components/SiteLayout";
+import { heroFont } from "../fonts";
 
 const STATUS_MESSAGES: Record<string, { tone: "info" | "error"; text: string }> = {
   confirmation_failed: {
@@ -119,13 +121,13 @@ function LoginForm() {
   return (
     <section
       aria-labelledby="login-heading"
-      className="mx-auto flex w-full max-w-5xl flex-col items-center"
+      className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center"
     >
       <h1
         id="login-heading"
-        className="text-center text-3xl font-bold tracking-tight text-primary sm:text-4xl"
+        className={`${heroFont.className} text-center text-4xl font-bold tracking-tight text-secondary sm:text-5xl`}
       >
-        Sign in to ScoreControl.
+        Sign in to <span className="text-primary">Score</span>Control.
       </h1>
 
       {banner && (
@@ -141,27 +143,8 @@ function LoginForm() {
         </div>
       )}
 
-      <div className="relative isolate mt-10 flex w-full justify-center py-6 sm:mt-12 sm:py-10">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 -z-10 flex items-center justify-center overflow-hidden"
-        >
-          <div
-            className="h-full w-full max-w-[700px] bg-secondary"
-            style={{
-              maskImage: "url('/images/signin_background.png')",
-              maskSize: "contain",
-              maskPosition: "center",
-              maskRepeat: "no-repeat",
-              WebkitMaskImage: "url('/images/signin_background.png')",
-              WebkitMaskSize: "contain",
-              WebkitMaskPosition: "center",
-              WebkitMaskRepeat: "no-repeat",
-            }}
-          />
-        </div>
-
-        <div className="w-full max-w-[380px] rounded-3xl bg-white px-6 py-8 text-[#1f2328] shadow-[0_16px_32px_rgba(0,0,0,0.35)] sm:px-8 sm:py-10">
+      <div className="mt-8 flex w-full justify-center sm:mt-10">
+        <div className="w-full max-w-[380px] rounded-3xl bg-white px-6 py-8 text-[#1f2328] shadow-[0_16px_32px_rgba(0,0,0,0.22)] sm:px-8 sm:py-10">
           {!forgotOpen ? (
             <form onSubmit={handleSubmit} aria-busy={loading} className="space-y-5">
               <div>
@@ -320,10 +303,13 @@ function LoginForm() {
 
 export default function LoginPage() {
   return (
-    <SiteLayout>
-      <Suspense fallback={null}>
-        <LoginForm />
-      </Suspense>
+    <SiteLayout padded={false}>
+      <div className="relative isolate flex min-h-[calc(100vh-5rem)] flex-col overflow-hidden bg-[var(--bg)] px-4 py-10 sm:px-6 sm:py-12">
+        <InteractiveStaffBackground variant="hero" mode="fill" />
+        <Suspense fallback={null}>
+          <LoginForm />
+        </Suspense>
+      </div>
     </SiteLayout>
   );
 }

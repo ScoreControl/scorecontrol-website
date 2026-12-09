@@ -1,13 +1,8 @@
-import { Barlow_Condensed } from "next/font/google";
 import Link from "next/link";
 import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
 import SiteLayout from "../components/SiteLayout";
+import { heroFont } from "../fonts";
 import { getCurrentUser } from "@/lib/auth/user";
-
-const heroFont = Barlow_Condensed({
-  subsets: ["latin"],
-  weight: ["600", "700"],
-});
 
 type TeamMember = { name: string; role: string; lead?: boolean };
 type TeamGroup = { group: string; members: TeamMember[] };

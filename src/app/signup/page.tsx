@@ -3,7 +3,9 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
 import SiteLayout from "../components/SiteLayout";
+import { heroFont } from "../fonts";
 
 export default function SignupPage() {
   const router = useRouter();
@@ -65,47 +67,32 @@ export default function SignupPage() {
     "h-11 w-full rounded-lg border border-gray-300 bg-white px-3 text-base outline-none transition focus:border-primary focus:ring-2 focus:ring-primary/25";
 
   return (
-    <SiteLayout>
-      <section
-        aria-labelledby="signup-heading"
-        className="mx-auto flex w-full max-w-5xl flex-col items-center"
-      >
-        <h1
-          id="signup-heading"
-          className="text-center text-3xl font-bold tracking-tight text-primary sm:text-4xl"
+    <SiteLayout padded={false}>
+      <div className="relative isolate flex min-h-[calc(100vh-5rem)] flex-col overflow-hidden bg-[var(--bg)] px-4 py-10 sm:px-6 sm:py-12">
+        <InteractiveStaffBackground variant="hero" mode="fill" />
+
+        <section
+          aria-labelledby="signup-heading"
+          className="relative z-10 mx-auto flex w-full max-w-5xl flex-1 flex-col items-center justify-center"
         >
-          Create your account.
-        </h1>
-
-        <p className="mt-3 text-center text-sm text-secondary">
-          Start saving versions and collaborating on your scores today.
-        </p>
-
-        <div className="relative isolate mt-8 flex w-full justify-center py-6 sm:mt-10 sm:py-10">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0 -z-10 flex items-center justify-center overflow-hidden"
+          <h1
+            id="signup-heading"
+            className={`${heroFont.className} text-center text-4xl font-bold tracking-tight text-secondary sm:text-5xl`}
           >
-            <div
-              className="h-full w-full max-w-[700px] bg-secondary opacity-30"
-              style={{
-                maskImage: "url('/images/signin_background.png')",
-                maskSize: "contain",
-                maskPosition: "center",
-                maskRepeat: "no-repeat",
-                WebkitMaskImage: "url('/images/signin_background.png')",
-                WebkitMaskSize: "contain",
-                WebkitMaskPosition: "center",
-                WebkitMaskRepeat: "no-repeat",
-              }}
-            />
-          </div>
+            Create your <span className="text-primary">Score</span>Control
+            account.
+          </h1>
 
-          <form
-            onSubmit={handleSubmit}
-            aria-busy={loading}
-            className="w-full max-w-[380px] space-y-5 rounded-3xl bg-white px-6 py-8 text-[#1f2328] shadow-[0_16px_32px_rgba(0,0,0,0.18)] sm:px-8 sm:py-10"
-          >
+          <p className="mt-2 text-center text-sm font-medium text-secondary">
+            Start saving versions and collaborating on your scores today.
+          </p>
+
+          <div className="mt-8 flex w-full justify-center sm:mt-10">
+            <form
+              onSubmit={handleSubmit}
+              aria-busy={loading}
+              className="w-full max-w-[380px] space-y-5 rounded-3xl bg-white px-6 py-8 text-[#1f2328] shadow-[0_16px_32px_rgba(0,0,0,0.22)] sm:px-8 sm:py-10"
+            >
             <div>
               <label htmlFor="email" className="mb-2 block text-sm font-medium">
                 Email
@@ -219,7 +206,8 @@ export default function SignupPage() {
             Sign In
           </Link>
         </footer>
-      </section>
+        </section>
+      </div>
     </SiteLayout>
   );
 }
