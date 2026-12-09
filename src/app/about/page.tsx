@@ -12,7 +12,7 @@ const TEAM_GROUPS: TeamGroup[] = [
   {
     group: "Leadership",
     members: [
-      { name: "Sharabh Ojha", role: "Project Lead", lead: true },
+      { name: "Sharabh Ojha", role: "Founder/Project Lead", lead: true },
       { name: "Vardaan Singhania", role: "Project Facilitator", lead: true },
     ],
   },
