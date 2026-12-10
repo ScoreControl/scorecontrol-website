@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createEngine, engineConfig } from "@/lib/engine/client";
-import { scoreRefs } from "@/lib/engine/scores";
+import { diffSnapshots, scoreRefs } from "@/lib/engine/scores";
 
 const config = { baseUrl: "https://app.example", secret: "s3cret" };
 const options = { timeoutMs: 1000 };
@@ -111,5 +111,44 @@ describe("engine client", () => {
     expect(scoreRefs(musicxmlSnap)).toEqual({ primary: "p/a", native: "p/b" });
     expect(scoreRefs(mxlSnap)).toEqual({ primary: "p/c", native: "p/d" });
     expect(scoreRefs(nativeOnly)).toBeNull();
+  });
+
+  it("extracts and forwards optional audiosettings.json URLs alongside native scores", async () => {
+    const beforeSnap = {
+      primary: { path: "sonata.musicxml", sha256: "a", storagePath: "p/a", role: "PRIMARY", format: "MUSICXML" },
+      files: [
+        { path: "sonata.musicxml", sha256: "a", storagePath: "p/a", role: "PRIMARY", format: "MUSICXML" },
+        { path: "sonata.mscx", sha256: "b", storagePath: "p/b", role: "NATIVE", format: "MSCX" },
+        { path: "audiosettings.json", sha256: "as1", storagePath: "p/as1", role: "ATTACHMENT", format: "OTHER" },
+      ],
+    };
+    const afterSnap = {
+      primary: { path: "sonata.musicxml", sha256: "a", storagePath: "p/a", role: "PRIMARY", format: "MUSICXML" },
+      files: [
+        { path: "sonata.musicxml", sha256: "a", storagePath: "p/a", role: "PRIMARY", format: "MUSICXML" },
+        { path: "sonata.mscx", sha256: "b", storagePath: "p/b", role: "NATIVE", format: "MSCX" },
+        { path: "audiosettings.json", sha256: "as2", storagePath: "p/as2", role: "ATTACHMENT", format: "OTHER" },
+      ],
+    };
+    expect(scoreRefs(beforeSnap)).toEqual({ primary: "p/a", native: "p/b", audioSettings: "p/as1" });
+
+    const fetchImpl = vi.fn(async () => json(200, diffBody));
+    const engine = createEngine(config, fetchImpl as unknown as typeof fetch);
+    const result = await diffSnapshots(
+      { engine, link: async (path) => `https://s/${path}` },
+      beforeSnap,
+      afterSnap,
+      1000,
+    );
+    expect(result).toEqual({ ok: true, value: diffBody });
+    const [, init] = fetchImpl.mock.calls[0] as unknown as [string, RequestInit];
+    expect(JSON.parse(init.body as string)).toEqual({
+      before_url: "https://s/p/a",
+      after_url: "https://s/p/a",
+      before_native_url: "https://s/p/b",
+      after_native_url: "https://s/p/b",
+      before_audio_settings_url: "https://s/p/as1",
+      after_audio_settings_url: "https://s/p/as2",
+    });
   });
 });

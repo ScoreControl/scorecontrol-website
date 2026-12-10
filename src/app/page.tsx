@@ -17,7 +17,7 @@ const LANDING_FAQS = [
   },
   {
     q: "Which sheet music file formats are supported?",
-    a: "ScoreControl supports MusicXML (.musicxml and compressed .mxl) for engraved browser viewing, playback, and bar-by-bar comparisons, plus native MuseScore files (.mscz and uncompressed .mscx) for automatic merging and mixer/layout diffs.",
+    a: "ScoreControl supports MusicXML (.musicxml and compressed .mxl) for engraved browser viewing, playback, and bar-by-bar comparisons, plus uncompressed MuseScore folders (.mscx and audiosettings.json) for automatic merging, plugin pull/push, and mixer/layout diffs.",
   },
   {
     q: "How does bar-by-bar score comparison work?",

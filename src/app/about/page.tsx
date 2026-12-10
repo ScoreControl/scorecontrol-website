@@ -10,7 +10,7 @@ import { getCurrentUser } from "@/lib/auth/user";
 export const metadata: Metadata = {
   title: "About — MuseScore 4 Collaboration & Sheet Music Version Control",
   description:
-    "Learn how ScoreControl brings bar-by-bar score comparison, automatic .mscz merging, and collaborative drafts to MuseScore Studio 4 composers and arrangers.",
+    "Learn how ScoreControl brings bar-by-bar score comparison, automatic score merging, and collaborative drafts to MuseScore Studio 4 composers and arrangers.",
   alternates: { canonical: "/about" },
   openGraph: {
     title: "About ScoreControl — MuseScore 4 Version Control",

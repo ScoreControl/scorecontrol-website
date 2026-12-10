@@ -25,6 +25,7 @@ export default function UploadCommitModal({
 }) {
   const [primaryFile, setPrimaryFile] = useState<File | null>(null);
   const [nativeFile, setNativeFile] = useState<File | null>(null);
+  const [audioSettingsFile, setAudioSettingsFile] = useState<File | null>(null);
   const [message, setMessage] = useState("");
   const [aiSummary, setAiSummary] = useState<string | null>(null);
   const [suggestInfo, setSuggestInfo] = useState<{
@@ -43,13 +44,11 @@ export default function UploadCommitModal({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  function detectNativeFormat(file: File): "MSCZ" | "MSCX" {
-    return file.name.toLowerCase().endsWith(".mscx") ? "MSCX" : "MSCZ";
-  }
-
   function buildFormData(includeMessage: boolean): FormData {
     if (!primaryFile && !nativeFile) {
-      throw new Error("Select a sheet music file (.musicxml or .mxl) or a MuseScore file (.mscz or .mscx).");
+      throw new Error(
+        "Select a sheet music file (.musicxml or .mxl) or an uncompressed MuseScore file (.mscx).",
+      );
     }
     const files: Array<{
       field: string;
@@ -58,36 +57,51 @@ export default function UploadCommitModal({
       role: string;
     }> = [];
     const form = new FormData();
+    let nextField = 0;
 
     if (primaryFile) {
       const ext = primaryFile.name.toLowerCase().endsWith(".mxl")
         ? "MXL"
         : "MUSICXML";
+      const f = `f${nextField++}`;
       files.push({
-        field: "f0",
+        field: f,
         path: primaryFile.name,
         format: ext,
         role: "primary",
       });
-      form.append("f0", primaryFile);
+      form.append(f, primaryFile);
 
       if (nativeFile) {
+        const nf = `f${nextField++}`;
         files.push({
-          field: "f1",
+          field: nf,
           path: nativeFile.name,
-          format: detectNativeFormat(nativeFile),
+          format: "MSCX",
           role: "native",
         });
-        form.append("f1", nativeFile);
+        form.append(nf, nativeFile);
       }
     } else if (nativeFile) {
+      const nf = `f${nextField++}`;
       files.push({
-        field: "f0",
+        field: nf,
         path: nativeFile.name,
-        format: detectNativeFormat(nativeFile),
+        format: "MSCX",
         role: "primary",
       });
-      form.append("f0", nativeFile);
+      form.append(nf, nativeFile);
+    }
+
+    if (audioSettingsFile) {
+      const af = `f${nextField++}`;
+      files.push({
+        field: af,
+        path: "audiosettings.json",
+        format: "OTHER",
+        role: "attachment",
+      });
+      form.append(af, audioSettingsFile);
     }
 
     const meta = includeMessage
@@ -145,7 +159,9 @@ export default function UploadCommitModal({
     event.preventDefault();
     if (submitting) return;
     if (!primaryFile && !nativeFile) {
-      setError("Select a sheet music file (.musicxml or .mxl) or a MuseScore file (.mscz or .mscx).");
+      setError(
+        "Select a sheet music file (.musicxml or .mxl) or an uncompressed MuseScore file (.mscx).",
+      );
       return;
     }
     if (!message.trim()) {
@@ -240,23 +256,61 @@ export default function UploadCommitModal({
               htmlFor="commit-native"
               className="mb-1.5 block text-xs font-semibold"
             >
-              MuseScore Project File (.mscz or .mscx){" "}
+              MuseScore Project File (.mscx){" "}
               <span className="font-normal text-[var(--ink-3)]">
-                (optional — lets ScoreControl combine edits &amp; compare mixer/layout changes)
+                (optional — from an Uncompressed MuseScore folder; enables automatic combining &amp; plugin pulls)
               </span>
             </label>
             <input
               id="commit-native"
               type="file"
+              accept=".mscx"
               onChange={(e) => {
                 const f = e.target.files?.[0] ?? null;
-                if (f && !/\.(mscz|mscx)$/i.test(f.name)) {
+                if (f && /\.mscz$/i.test(f.name)) {
                   setNativeFile(null);
-                  setError("Please select a MuseScore file (.mscz or .mscx).");
+                  setError(
+                    "Please upload an uncompressed .mscx file instead of .mscz (in MuseScore 4: File → Save As → Uncompressed MuseScore folder) so it stays compatible with the MuseScore plugin.",
+                  );
+                  e.target.value = "";
+                  return;
+                }
+                if (f && !/\.mscx$/i.test(f.name)) {
+                  setNativeFile(null);
+                  setError("Please select an uncompressed MuseScore file (.mscx).");
                   e.target.value = "";
                   return;
                 }
                 setNativeFile(f);
+                setError("");
+              }}
+              className="block w-full rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-[var(--ink-2)] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"
+            />
+          </div>
+
+          <div>
+            <label
+              htmlFor="commit-audio-settings"
+              className="mb-1.5 block text-xs font-semibold"
+            >
+              Audio &amp; Mixer Settings (audiosettings.json){" "}
+              <span className="font-normal text-[var(--ink-3)]">
+                (optional — from the same Uncompressed MuseScore folder; enables soundfont &amp; mixer diffs)
+              </span>
+            </label>
+            <input
+              id="commit-audio-settings"
+              type="file"
+              accept=".json,application/json"
+              onChange={(e) => {
+                const f = e.target.files?.[0] ?? null;
+                if (f && !/\.json$/i.test(f.name)) {
+                  setAudioSettingsFile(null);
+                  setError("Please select the audiosettings.json file from your Uncompressed MuseScore folder.");
+                  e.target.value = "";
+                  return;
+                }
+                setAudioSettingsFile(f);
                 setError("");
               }}
               className="block w-full rounded-md border border-[var(--line)] bg-[var(--surface-2)] px-3 py-2 text-xs file:mr-3 file:rounded file:border-0 file:bg-[var(--ink-2)] file:px-3 file:py-1 file:text-xs file:font-semibold file:text-white"

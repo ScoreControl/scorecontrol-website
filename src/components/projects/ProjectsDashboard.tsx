@@ -32,7 +32,7 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
   const [modalOpen, setModalOpen] = useState(false);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [format, setFormat] = useState<"MUSICXML" | "MSCZ" | "MXL" | "MSCX">(
+  const [format, setFormat] = useState<"MUSICXML" | "MXL" | "MSCX">(
     "MUSICXML",
   );
   const [creating, setCreating] = useState(false);
@@ -101,7 +101,7 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
     try {
       const payload: {
         name: string;
-        format: "MUSICXML" | "MSCZ" | "MXL" | "MSCX";
+        format: "MUSICXML" | "MXL" | "MSCX";
         description?: string;
       } = {
         name: name.trim(),
@@ -355,14 +355,13 @@ export default function ProjectsDashboard({ user }: { user: NavUser }) {
                   value={format}
                   onChange={(e) =>
                     setFormat(
-                      e.target.value as "MUSICXML" | "MSCZ" | "MXL" | "MSCX",
+                      e.target.value as "MUSICXML" | "MXL" | "MSCX",
                     )
                   }
                   className="h-10 w-full rounded-md border border-[var(--line)] bg-white px-3 text-xs outline-none focus:border-primary"
                 >
                   <option value="MUSICXML">MusicXML (.musicxml)</option>
                   <option value="MXL">Compressed MusicXML (.mxl)</option>
-                  <option value="MSCZ">MuseScore 4 (.mscz)</option>
                   <option value="MSCX">MuseScore Uncompressed (.mscx)</option>
                 </select>
               </div>

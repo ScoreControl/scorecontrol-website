@@ -17,7 +17,14 @@ import { engineDiffSchema, engineMergeSchema, type EngineDiff, type EngineMerge 
 export type EngineFailure = "disabled" | "unavailable" | "invalid";
 export type EngineResult<T> = { ok: true; value: T } | { ok: false; reason: EngineFailure; message?: string; code?: string };
 
-export type DiffRequest = { beforeUrl: string; afterUrl: string; beforeNativeUrl?: string; afterNativeUrl?: string };
+export type DiffRequest = {
+  beforeUrl: string;
+  afterUrl: string;
+  beforeNativeUrl?: string;
+  afterNativeUrl?: string;
+  beforeAudioSettingsUrl?: string;
+  afterAudioSettingsUrl?: string;
+};
 export type MergeRequest = { baseUrl: string; oursUrl: string; theirsUrl: string; uploadUrl: string; resolutions?: Record<string, "ours" | "theirs" | "base"> };
 export type EngineOptions = { timeoutMs: number };
 
@@ -96,7 +103,12 @@ export function createEngine(config: EngineConfig | null, fetchImpl: typeof fetc
     enabled: config !== null,
     diff: (request, options) => call("/api/engine/diff", {
       before_url: request.beforeUrl, after_url: request.afterUrl,
-      ...(request.beforeNativeUrl && request.afterNativeUrl ? { before_native_url: request.beforeNativeUrl, after_native_url: request.afterNativeUrl } : {}),
+      ...(request.beforeNativeUrl && request.afterNativeUrl ? {
+        before_native_url: request.beforeNativeUrl,
+        after_native_url: request.afterNativeUrl,
+        ...(request.beforeAudioSettingsUrl ? { before_audio_settings_url: request.beforeAudioSettingsUrl } : {}),
+        ...(request.afterAudioSettingsUrl ? { after_audio_settings_url: request.afterAudioSettingsUrl } : {}),
+      } : {}),
     }, engineDiffSchema, options),
     merge: (request, options) => call("/api/engine/merge", {
       base_url: request.baseUrl, ours_url: request.oursUrl, theirs_url: request.theirsUrl, upload_url: request.uploadUrl,

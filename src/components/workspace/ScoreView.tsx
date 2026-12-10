@@ -38,6 +38,9 @@ import {
   formatFileFormat,
   formatFileRole,
 } from "@/lib/ui/copy";
+import ScoreLayerDiffSection, {
+  countLayerDiffChanges,
+} from "./ScoreLayerDiffSection";
 import ScoreSheetViewer from "./ScoreSheetViewer";
 
 export default function ScoreView({
@@ -727,7 +730,12 @@ export default function ScoreView({
                   <div className="rounded-xl border border-[var(--line)] bg-white p-6 text-sm text-[var(--ink-2)]">
                     {diffData.score.basis === "unavailable"
                       ? "Bar-by-bar comparison isn't available for these two versions."
-                      : "No notation changes between the previous version and this version."}
+                      : countLayerDiffChanges(
+                            diffData.score.audio,
+                            diffData.score.metadata,
+                          ) > 0
+                        ? "No notation changes between these two versions — see playback, mixer, and layout changes below."
+                        : "No notation changes between the compared version and this version."}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -775,6 +783,11 @@ export default function ScoreView({
                     ))}
                   </div>
                 )}
+
+                <ScoreLayerDiffSection
+                  audio={diffData.score.audio}
+                  metadata={diffData.score.metadata}
+                />
               </div>
             )
           ) : musicXmlFile ? (
@@ -804,7 +817,8 @@ export default function ScoreView({
             <div className="rounded-xl border border-[var(--line)] bg-white p-8 text-center">
               <div className="eyebrow">Combined Score Ready</div>
               <h2 className="mt-2 text-xl font-semibold">
-                MuseScore project file (.mscz)
+                MuseScore project file (
+                {nativeFile?.format === "MSCX" ? ".mscx" : ".mscz"})
               </h2>
               <p className="mx-auto mt-2 max-w-md text-sm text-[var(--ink-2)]">
                 This version was created by automatically combining two drafts.

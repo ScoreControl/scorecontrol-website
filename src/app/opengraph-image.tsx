@@ -145,7 +145,7 @@ export default function OpenGraphImage() {
           <span style={{ color: "#d5dbe8" }}>•</span>
           <span>Browser Playback</span>
           <span style={{ color: "#d5dbe8" }}>•</span>
-          <span>Automatic .mscz Merging</span>
+          <span>Automatic Score Merging</span>
           <span style={{ color: "#d5dbe8" }}>•</span>
           <span>Drafts &amp; Proposals</span>
         </div>

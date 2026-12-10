@@ -430,6 +430,65 @@ def test_diff_files_and_handler_support_mxl_and_mixed_natives(storage, tmp_path)
     engine.server.shutdown()
 
 
+def test_diff_handler_uses_separate_sibling_audiosettings_for_mscx(storage, tmp_path):
+    """Plugin commits (.musicxml + .mscx + audiosettings.json) produce audio diffs without colliding."""
+    before_xml = tmp_path / "a.musicxml"
+    after_xml = tmp_path / "b.musicxml"
+    before_xml.write_text(musicxml(["C4"]), encoding="utf-8")
+    after_xml.write_text(musicxml(["C4"]), encoding="utf-8")
+    before_native = mscx(tmp_path / "a.mscx", [60], "Test")
+    after_native = mscx(tmp_path / "b.mscx", [60], "Test")
+
+    audio_before = json.dumps({
+        "tracks": [{"partId": "1", "instrumentId": "violin", "out": {"gain": 0.0, "balance": 0.0, "muted": False}}],
+    }).encode("utf-8")
+    audio_after = json.dumps({
+        "tracks": [{"partId": "1", "instrumentId": "violin", "out": {"gain": -6.0, "balance": 0.0, "muted": False}}],
+    }).encode("utf-8")
+
+    # Also test cross-format: .mscx + audiosettings.json vs .mscz with embedded audiosettings.json.
+    after_mscz = tmp_path / "b.mscz"
+    with zipfile.ZipFile(after_mscz, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("META-INF/container.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?><container><rootfiles>'
+                    '<rootfile full-path="score.mscx"/></rootfiles></container>')
+        zf.writestr("score.mscx", mscx_text([60], "Test"))
+        zf.writestr("audiosettings.json", audio_after)
+
+    engine = Engine(load("diff").handler)
+    storage.files["/a.xml"] = before_xml.read_bytes()
+    storage.files["/b.xml"] = after_xml.read_bytes()
+    storage.files["/a.mscx"] = before_native.read_bytes()
+    storage.files["/b.mscx"] = after_native.read_bytes()
+    storage.files["/b.mscz"] = after_mscz.read_bytes()
+    storage.files["/a.audio.json"] = audio_before
+    storage.files["/b.audio.json"] = audio_after
+
+    status, result = engine.post({
+        "before_url": storage.url("/a.xml"),
+        "after_url": storage.url("/b.xml"),
+        "before_native_url": storage.url("/a.mscx"),
+        "after_native_url": storage.url("/b.mscx"),
+        "before_audio_settings_url": storage.url("/a.audio.json"),
+        "after_audio_settings_url": storage.url("/b.audio.json"),
+    })
+    assert status == 200
+    assert result["audio"] is not None and result["audio"]["available"] is True
+    assert result["audio"]["total_changes"] >= 1
+
+    status_mixed, result_mixed = engine.post({
+        "before_url": storage.url("/a.xml"),
+        "after_url": storage.url("/b.xml"),
+        "before_native_url": storage.url("/a.mscx"),
+        "after_native_url": storage.url("/b.mscz"),
+        "before_audio_settings_url": storage.url("/a.audio.json"),
+    })
+    assert status_mixed == 200
+    assert result_mixed["audio"] is not None and result_mixed["audio"]["available"] is True
+    assert result_mixed["audio"]["total_changes"] >= 1
+    engine.server.shutdown()
+
+
 def test_no_configured_secret_means_no_access(monkeypatch):
     monkeypatch.delenv("ENGINE_SECRET", raising=False)
     assert not transport.authorized("Bearer ")

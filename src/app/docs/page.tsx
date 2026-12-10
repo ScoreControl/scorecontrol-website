@@ -10,7 +10,7 @@ import { getCurrentUser } from "@/lib/auth/user";
 export const metadata: Metadata = {
   title: "MuseScore 4 Plugin Setup & User Guide",
   description:
-    "Step-by-step guide to installing the ScoreControl MuseScore 4 plugin, saving score versions, comparing MusicXML and .mscz files bar by bar, and combining drafts.",
+    "Step-by-step guide to installing the ScoreControl MuseScore 4 plugin, saving score versions, comparing MusicXML and .mscx + audiosettings.json files bar by bar, and combining drafts.",
   alternates: { canonical: "/docs" },
   openGraph: {
     title: "ScoreControl Guide — Install & Use the MuseScore 4 Plugin",
@@ -145,14 +145,17 @@ export default async function DocsPage() {
                   Save your first version
                 </strong>{" "}
                 either directly inside <strong>MuseScore Studio 4</strong> using
-                the ScoreControl plugin below, or by clicking{" "}
-                <strong>Upload Version</strong> on the website (upload your{" "}
-                <code className="hash">.musicxml</code> /{" "}
+                the ScoreControl plugin below (save your score as an{" "}
+                <strong>Uncompressed MuseScore folder</strong> so the plugin
+                automatically includes <code className="hash">.mscx</code> and{" "}
+                <code className="hash">audiosettings.json</code>), or by
+                clicking <strong>Upload Version</strong> on the website (upload
+                your <code className="hash">.musicxml</code> /{" "}
                 <code className="hash">.mxl</code> file for browser sheet music
-                &amp; comparisons, plus your{" "}
-                <code className="hash">.mscz</code> /{" "}
-                <code className="hash">.mscx</code> file to combine drafts
-                automatically).
+                &amp; comparisons, plus your <code className="hash">.mscx</code>{" "}
+                and <code className="hash">audiosettings.json</code> from your
+                Uncompressed MuseScore folder for automatic combining and
+                playback/mixer diffs).
               </li>
             </ol>
           </section>

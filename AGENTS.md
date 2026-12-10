@@ -108,6 +108,11 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-10, `main`:** Standardized `.mscx` + `audiosettings.json` across plugin & web uploads and surfaced audio/metadata diffs in the commit diff viewer.
+    - Updated `musescore-plugin/ScoreControlPlugin.qml` to read and upload sibling `audiosettings.json` (`role: "attachment"`, `format: "OTHER"`) alongside `.mscx` on commits/suggestions, and restore `audiosettings.json` next to `.mscx` when pulling commits.
+    - Extended `src/lib/engine/scores.ts`, `src/lib/engine/client.ts`, and `api/engine/diff.py` to pass optional `before_audio_settings_url` / `after_audio_settings_url` into per-side native temp subdirectories so `musicdiff` computes playback/mixer diffs for `.mscx + audiosettings.json` commits (including cross-format vs `.mscz`).
+    - Extracted shared `ScoreLayerDiffSection` (`src/components/workspace/ScoreLayerDiffSection.tsx`) and wired it into both `ScoreView.tsx` (commit & arbitrary comparisons) and `PullRequestDetail.tsx`.
+    - Standardized `UploadCommitModal.tsx` and `ProjectsDashboard.tsx` to accept `.mscx` + optional `audiosettings.json` instead of `.mscz`, and updated `/docs`, `/`, `/about`, `opengraph-image.tsx`, and `musescore-plugin/README.md`.
 - **2026-12-09, `main`:** Enriched score engine diffs with structured `musicdiff` `op_list` metadata (Approach B, evaluated against `feat/diff-colored-musicxml`).
     - Updated `api/_engine/core.py` (`_enrich_changes_from_ops`) to attach optional `whole_measure` (`insbar`/`delbar`), exact chord `note_index_before`/`note_index_after`, `voice`, and `expression_before`/`expression_after` text straight from `musicdiff`'s `notation_ops` without re-exporting MusicXML.
     - Extended `engineChangeSchema` (`src/lib/engine/schema.ts`), `scoreChangeSchema` (`src/lib/api/contract.ts`), `commitDiff`, and `pullChanges` with these optional fields, and upgraded `src/lib/ui/scoreDiffColoring.ts` to use them for exact whole-measure, chord-note, and dynamic/expression SVG coloring in OSMD.
