@@ -366,6 +366,13 @@ export const scoreChangeSchema = z.object({
   kind: z.string(),
   before: z.string().nullable(),
   after: z.string().nullable(),
+  /** Optional structured op_list hints for exact OSMD engraving coloring. */
+  wholeMeasure: z.boolean().optional(),
+  noteIndexBefore: z.number().int().nullable().optional(),
+  noteIndexAfter: z.number().int().nullable().optional(),
+  voice: z.string().nullable().optional(),
+  expressionBefore: z.string().nullable().optional(),
+  expressionAfter: z.string().nullable().optional(),
 });
 
 /** GET /api/projects/:id/pulls/:number/changes: what the source branch changed since it split off. */

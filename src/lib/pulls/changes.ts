@@ -75,6 +75,20 @@ export async function pullChanges(userId: string, projectId: string, number: num
   };
   const outline = (await readOutline(primary)) ?? (await readOutline(basePrimary));
   const names = outline ? staffNames(outline) : [];
-  const changes = diff.value.changes.map((c) => ({ ...c, partName: c.staff && names.length ? staffName(c.staff, names) : null }));
+  const changes = diff.value.changes.map((c) => ({
+    measure: c.measure,
+    staff: c.staff,
+    beat: c.beat,
+    kind: c.kind,
+    before: c.before,
+    after: c.after,
+    partName: c.staff && names.length ? staffName(c.staff, names) : null,
+    ...(c.whole_measure ? { wholeMeasure: true } : {}),
+    ...(c.note_index_before != null ? { noteIndexBefore: c.note_index_before } : {}),
+    ...(c.note_index_after != null ? { noteIndexAfter: c.note_index_after } : {}),
+    ...(c.voice != null ? { voice: c.voice } : {}),
+    ...(c.expression_before != null ? { expressionBefore: c.expression_before } : {}),
+    ...(c.expression_after != null ? { expressionAfter: c.expression_after } : {}),
+  }));
   return response("structural_diff", changes, diff.value.truncated, diff.value.audio, diff.value.metadata);
 }

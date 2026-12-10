@@ -183,6 +183,18 @@ describe("scoreDiffColoring helpers", () => {
       }),
     ).toBe(false);
 
+    // Authoritative op_list wholeMeasure flag
+    expect(
+      isWholeMeasureAddedOrDeleted({
+        measureNumber: 5,
+        side: "after",
+        sideChanges: [makeChange({ wholeMeasure: true, after: "C4 quarter" })],
+        allMeasureChanges: [makeChange({ wholeMeasure: true, after: "C4 quarter" })],
+        totalAudibleEntries: 4,
+        matchedPureEntries: 1,
+      }),
+    ).toBe(true);
+
     // Edited measure -> per-engraving, NOT whole measure
     expect(
       isWholeMeasureAddedOrDeleted({

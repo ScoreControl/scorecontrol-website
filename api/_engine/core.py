@@ -134,8 +134,109 @@ def parse_changes(text: str) -> list[dict[str, Any]]:
     return unique
 
 
+def _expression_text(obj: Any) -> str | None:
+    """Extract clean display text for a music21 dynamic, tempo, or text expression."""
+    if obj is None:
+        return None
+    for attr in ("value", "content", "text"):
+        val = getattr(obj, attr, None)
+        if isinstance(val, str) and val.strip():
+            return _clip(val.strip())
+    return None
+
+
+def _voice_id(obj: Any) -> str | None:
+    if obj is None:
+        return None
+    active_site = getattr(obj, "activeSite", None)
+    if active_site is not None and active_site.__class__.__name__ == "Voice":
+        vid = getattr(active_site, "id", None)
+        if vid is not None:
+            return str(vid)
+    return None
+
+
+def _enrich_changes_from_ops(changes: list[dict[str, Any]], ops: list[Any]) -> list[dict[str, Any]]:
+    """Attach structured op_list metadata (whole_measure, chord note indexes, voice, expression text)
+    onto parsed changes without changing the existing change schema contract."""
+    if not ops or not changes:
+        return changes
+
+    whole_bars_before: set[str] = set()
+    whole_bars_after: set[str] = set()
+    op_hints: dict[tuple[str | None, str | None], list[dict[str, Any]]] = {}
+
+    for op in ops:
+        name = str(getattr(op, "name", "") or "").lower()
+        try:
+            o1, o2 = op.get_m21_objs()
+        except Exception:  # noqa: BLE001
+            continue
+        m1 = str(getattr(o1, "measureNumber", "")) if o1 is not None and getattr(o1, "measureNumber", None) is not None else None
+        m2 = str(getattr(o2, "measureNumber", "")) if o2 is not None and getattr(o2, "measureNumber", None) is not None else None
+
+        if name == "delbar" and m1:
+            whole_bars_before.add(m1)
+        elif name == "insbar" and m2:
+            whole_bars_after.add(m2)
+
+        idx = getattr(op, "indexes", None)
+        idx_before: int | None = None
+        idx_after: int | None = None
+        if isinstance(idx, tuple) and len(idx) == 2:
+            idx_before = idx[0] if isinstance(idx[0], int) else None
+            idx_after = idx[1] if isinstance(idx[1], int) else None
+        elif isinstance(idx, int):
+            if o1 is not None and o2 is None:
+                idx_before = idx
+            elif o2 is not None and o1 is None:
+                idx_after = idx
+
+        hint = {
+            "whole_measure": name in ("insbar", "delbar"),
+            "note_index_before": idx_before,
+            "note_index_after": idx_after,
+            "voice": _voice_id(o2) or _voice_id(o1),
+            "expression_before": _expression_text(o1),
+            "expression_after": _expression_text(o2),
+        }
+        if any(v is not None and v is not False for v in hint.values()):
+            key_m = m2 or m1
+            beat_val = getattr(o2 or o1, "beat", None)
+            beat_str = f"{float(beat_val):g}" if beat_val is not None else None
+            op_hints.setdefault((key_m, beat_str), []).append(hint)
+            if beat_str is not None:
+                op_hints.setdefault((key_m, None), []).append(hint)
+
+    enriched: list[dict[str, Any]] = []
+    for c in changes:
+        item = dict(c)
+        m = item.get("measure")
+        b = item.get("beat")
+        if m and ((item.get("before") and not item.get("after") and m in whole_bars_before)
+                  or (item.get("after") and not item.get("before") and m in whole_bars_after)):
+            item["whole_measure"] = True
+        hints = op_hints.get((m, b)) or op_hints.get((m, None))
+        if hints:
+            h = hints[0]
+            if h["whole_measure"]:
+                item["whole_measure"] = True
+            if h["note_index_before"] is not None:
+                item["note_index_before"] = h["note_index_before"]
+            if h["note_index_after"] is not None:
+                item["note_index_after"] = h["note_index_after"]
+            if h["voice"] is not None:
+                item["voice"] = h["voice"]
+            if h["expression_before"] is not None:
+                item["expression_before"] = h["expression_before"]
+            if h["expression_after"] is not None:
+                item["expression_after"] = h["expression_after"]
+        enriched.append(item)
+    return enriched
+
+
 def diff_files(before: Path, after: Path, before_native: Path | None = None, after_native: Path | None = None) -> dict[str, Any]:
-    """Notation changes between two MusicXML/MXL files, plus audio and metadata changes when both .mscz/.mscx exist."""
+    """Notation changes between two MusicXML/MXL files, enriched with op_list metadata plus optional audio/metadata."""
     from musicdiff import diff_scores
 
     _check_musicxml(before, "The earlier version")
@@ -144,7 +245,10 @@ def diff_files(before: Path, after: Path, before_native: Path | None = None, aft
         notation = diff_scores(before, after, include_audio=False, include_meta=False)
     except _music21_errors() as error:
         raise UnreadableScore(f"The score couldn't be read ({error}).") from error
-    changes = parse_changes(notation.notation_text)
+    changes = _enrich_changes_from_ops(
+        parse_changes(notation.notation_text),
+        list(getattr(notation, "notation_ops", None) or []),
+    )
     result: dict[str, Any] = {
         "engine": ENGINE_VERSION,
         "cost": int(notation.notation_cost or 0),

@@ -108,6 +108,9 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-09, `main`:** Enriched score engine diffs with structured `musicdiff` `op_list` metadata (Approach B, evaluated against `feat/diff-colored-musicxml`).
+    - Updated `api/_engine/core.py` (`_enrich_changes_from_ops`) to attach optional `whole_measure` (`insbar`/`delbar`), exact chord `note_index_before`/`note_index_after`, `voice`, and `expression_before`/`expression_after` text straight from `musicdiff`'s `notation_ops` without re-exporting MusicXML.
+    - Extended `engineChangeSchema` (`src/lib/engine/schema.ts`), `scoreChangeSchema` (`src/lib/api/contract.ts`), `commitDiff`, and `pullChanges` with these optional fields, and upgraded `src/lib/ui/scoreDiffColoring.ts` to use them for exact whole-measure, chord-note, and dynamic/expression SVG coloring in OSMD.
 - **2026-12-09, `main`:** Implemented Tier 1 & Tier 2 SEO improvements across metadata, structured data, and public pages.
     - Added `src/lib/site.ts` (`SITE_URL` from `NEXT_PUBLIC_SITE_URL`/`APP_ORIGIN`, defaulting to `https://scorecontrol.vercel.app`), updated root `metadata` in `src/app/layout.tsx` (`metadataBase`, title template, canonical, keywords, Open Graph, Twitter card), and added `src/app/robots.ts`, `src/app/sitemap.ts`, and dynamic `src/app/opengraph-image.tsx`.
     - Added tailored `metadata` + canonicals to `/about` and `/docs`, and `noindex`/`nofollow` metadata to private/auth routes (`/projects`, `/projects/[id]`, `/account`, `/login`, `/signup`, `/reset-password`, `/setup-password`).

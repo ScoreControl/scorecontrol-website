@@ -324,8 +324,9 @@ export function isWholeMeasureAddedOrDeleted({
     return true;
   }
 
-  // 2. Explicit Measure-level add/remove op.
+  // 2. Explicit Measure-level add/remove op (either kind === "Measure" or op_list wholeMeasure flag).
   const hasExplicitMeasureOp = sideChanges.some((c) => {
+    if (c.wholeMeasure) return true;
     if (classifyChangeCategory(c.kind) !== "measure") return false;
     return side === "after"
       ? c.before === null && c.after !== null
@@ -594,9 +595,44 @@ function colorExpressionsInMeasure(
   svg: SVGElement,
   color: string,
   targetBeatX: number | null,
+  expressionText?: string | null,
 ): boolean {
   const bounds = measureBounds(gm);
   if (!bounds) return false;
+
+  const normalizedExpr = expressionText?.trim().toLowerCase() || "";
+  if (normalizedExpr) {
+    let textMatched = false;
+    const textEls = svg.querySelectorAll("text");
+    for (const el of Array.from(textEls)) {
+      if (
+        el.closest(".vf-measure") ||
+        el.getAttribute("data-sc-overlay") === "true" ||
+        el.getAttribute("data-sc-diff-accent") === "true" ||
+        el.getAttribute("data-sc-playhead") === "true"
+      ) {
+        continue;
+      }
+      const txt = (el.textContent ?? "").trim().toLowerCase();
+      if (!txt || (txt !== normalizedExpr && !txt.includes(normalizedExpr))) {
+        continue;
+      }
+      const box = safeGetBBox(el);
+      if (!box) continue;
+      const cx = box.x + box.width / 2;
+      const cy = box.y + box.height / 2;
+      if (
+        cx >= bounds.x1 - 16 &&
+        cx <= bounds.x2 + 16 &&
+        cy >= bounds.y1 - 65 &&
+        cy <= bounds.y2 + 65
+      ) {
+        colorSvgShape(el, color);
+        textMatched = true;
+      }
+    }
+    if (textMatched) return true;
+  }
 
   const unit = 10;
   const expressions = gm.ParentStaffLine?.AbstractExpressions ?? [];
@@ -859,8 +895,14 @@ export function applyGranularDiffColoring({
             const absX = matchedEntry?.PositionAndShape?.AbsolutePosition?.x;
             if (typeof absX === "number") targetBeatX = absX * 10;
           }
+          const exprText =
+            side === "before"
+              ? change.expressionBefore
+              : side === "after"
+                ? change.expressionAfter
+                : (change.expressionAfter ?? change.expressionBefore);
           const ok = svg
-            ? colorExpressionsInMeasure(gm, svg, color, targetBeatX)
+            ? colorExpressionsInMeasure(gm, svg, color, targetBeatX, exprText)
             : false;
           if (ok) {
             coloredMeasures.add(mNum);
@@ -888,6 +930,12 @@ export function applyGranularDiffColoring({
         }
 
         const pitchHint = parsePitchHint(sideText);
+        const noteIndexHint =
+          side === "before"
+            ? change.noteIndexBefore
+            : side === "after"
+              ? change.noteIndexAfter
+              : (change.noteIndexAfter ?? change.noteIndexBefore);
         const opts = resolveNoteColoringOptions(change.kind);
         let didColorNote = false;
 
@@ -896,14 +944,22 @@ export function applyGranularDiffColoring({
             const notes = ve.notes ?? [];
             if (notes.length === 0) continue;
 
-            // If this is a chord and we have a pitch hint, color only the matching notehead(s).
+            // If this is a chord, prefer exact op_list noteIndex when available, else pitch hint.
             let targetNotes = notes;
-            if (notes.length > 1 && pitchHint) {
-              const pitchMatched = notes.filter((n) =>
-                pitchMatchesHint(n.sourceNote?.Pitch, pitchHint),
-              );
-              if (pitchMatched.length > 0) {
-                targetNotes = pitchMatched;
+            if (notes.length > 1) {
+              if (
+                typeof noteIndexHint === "number" &&
+                noteIndexHint >= 0 &&
+                noteIndexHint < notes.length
+              ) {
+                targetNotes = [notes[noteIndexHint]];
+              } else if (pitchHint) {
+                const pitchMatched = notes.filter((n) =>
+                  pitchMatchesHint(n.sourceNote?.Pitch, pitchHint),
+                );
+                if (pitchMatched.length > 0) {
+                  targetNotes = pitchMatched;
+                }
               }
             }
 
