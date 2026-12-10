@@ -1171,6 +1171,11 @@ export default function PullRequestDetail({
                   projectId={projectId}
                   sha256={diffSide === "base" ? baseXml.sha256 : headXml.sha256}
                   path={diffSide === "base" ? baseXml.path : headXml.path}
+                  xmlContent={
+                    diffSide === "base"
+                      ? changes.score.coloredBeforeXml
+                      : changes.score.coloredAfterXml
+                  }
                   highlightMeasures={changedMeasureSet}
                   highlightTone={diffSide === "base" ? "removed" : "added"}
                   diffChanges={changes.score.changes}

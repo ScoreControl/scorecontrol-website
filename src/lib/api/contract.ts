@@ -383,6 +383,9 @@ export const pullChangesResponseSchema = z.object({
     audio: z.record(z.string(), z.unknown()).nullable().optional(),
     /** Optional MuseScore metadata/part/style/automation diff when native .mscz/.mscx files exist on both sides. */
     metadata: z.record(z.string(), z.unknown()).nullable().optional(),
+    /** Optional musicdiff-colored MusicXML for the before/after scores (Approach A). */
+    coloredBeforeXml: z.string().nullable().optional(),
+    coloredAfterXml: z.string().nullable().optional(),
   }),
 });
 

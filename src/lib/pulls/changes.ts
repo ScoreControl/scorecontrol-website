@@ -43,6 +43,8 @@ export async function pullChanges(userId: string, projectId: string, number: num
     truncated = false,
     audio?: Record<string, unknown> | null,
     metadata?: Record<string, unknown> | null,
+    coloredBeforeXml?: string | null,
+    coloredAfterXml?: string | null,
   ): PullChangesResponse => ({
     baseHash,
     headHash: head?.hash ?? null,
@@ -53,6 +55,8 @@ export async function pullChanges(userId: string, projectId: string, number: num
       truncated,
       ...(audio !== undefined ? { audio } : {}),
       ...(metadata !== undefined ? { metadata } : {}),
+      ...(coloredBeforeXml !== undefined ? { coloredBeforeXml } : {}),
+      ...(coloredAfterXml !== undefined ? { coloredAfterXml } : {}),
     },
   });
   const [sb, sh] = [toSnapshot(baseTree), toSnapshot(headTree)];
@@ -76,5 +80,13 @@ export async function pullChanges(userId: string, projectId: string, number: num
   const outline = (await readOutline(primary)) ?? (await readOutline(basePrimary));
   const names = outline ? staffNames(outline) : [];
   const changes = diff.value.changes.map((c) => ({ ...c, partName: c.staff && names.length ? staffName(c.staff, names) : null }));
-  return response("structural_diff", changes, diff.value.truncated, diff.value.audio, diff.value.metadata);
+  return response(
+    "structural_diff",
+    changes,
+    diff.value.truncated,
+    diff.value.audio,
+    diff.value.metadata,
+    diff.value.colored_before_xml,
+    diff.value.colored_after_xml,
+  );
 }

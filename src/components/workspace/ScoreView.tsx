@@ -692,6 +692,11 @@ export default function ScoreView({
                             ? baseMusicXmlFile.path
                             : musicXmlFile.path
                         }
+                        xmlContent={
+                          diffSide === "before"
+                            ? diffData.score.coloredBeforeXml
+                            : diffData.score.coloredAfterXml
+                        }
                         highlightMeasures={changedMeasureSet}
                         highlightTone={diffSide === "before" ? "removed" : "added"}
                         diffChanges={diffData.score.changes}

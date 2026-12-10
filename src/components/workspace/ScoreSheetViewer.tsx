@@ -214,6 +214,7 @@ export default function ScoreSheetViewer({
   projectId,
   sha256,
   path,
+  xmlContent,
   highlightMeasures,
   highlightTone = "changed",
   diffChanges,
@@ -230,6 +231,7 @@ export default function ScoreSheetViewer({
   projectId: string;
   sha256: string;
   path: string;
+  xmlContent?: string | null;
   highlightMeasures?: Set<number>;
   highlightTone?: HighlightTone;
   diffChanges?: ScoreChange[];
@@ -483,7 +485,7 @@ export default function ScoreSheetViewer({
     (async () => {
       try {
         const [blob, osmdMod] = await Promise.all([
-          fetchScoreBlob(projectId, sha256),
+          xmlContent ? Promise.resolve(null) : fetchScoreBlob(projectId, sha256),
           import("opensheetmusicdisplay"),
         ]);
         const { OpenSheetMusicDisplay: OSMD, MXLHelper } = osmdMod;
@@ -504,7 +506,7 @@ export default function ScoreSheetViewer({
           drawMeasureNumbers: true,
         });
 
-        await instance.load(blob);
+        await instance.load(xmlContent ? xmlContent : blob!);
         if (cancelled) return;
 
         osmdRef.current = instance;
@@ -515,18 +517,20 @@ export default function ScoreSheetViewer({
         // OSMD ignores `<credit-type>title</credit-type>` whenever `<work-title>` is
         // non-empty, so patch `sheet.TitleString` before rendering.
         if (sheet && isPlaceholderTitle(sheet.TitleString)) {
-          let xmlText: string | null = null;
-          try {
-            const headBytes = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
-            const isZip =
-              headBytes.length >= 2 && headBytes[0] === 0x50 && headBytes[1] === 0x4b;
-            if (isZip && MXLHelper?.MXLtoXMLstring) {
-              xmlText = await MXLHelper.MXLtoXMLstring(blob);
-            } else {
-              xmlText = await blob.text();
+          let xmlText: string | null = xmlContent ?? null;
+          if (!xmlText && blob) {
+            try {
+              const headBytes = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
+              const isZip =
+                headBytes.length >= 2 && headBytes[0] === 0x50 && headBytes[1] === 0x4b;
+              if (isZip && MXLHelper?.MXLtoXMLstring) {
+                xmlText = await MXLHelper.MXLtoXMLstring(blob);
+              } else {
+                xmlText = await blob.text();
+              }
+            } catch {
+              xmlText = null;
             }
-          } catch {
-            xmlText = null;
           }
           const resolvedTitle = resolveSheetTitle(
             sheet.TitleString,
@@ -584,7 +588,7 @@ export default function ScoreSheetViewer({
         }
       }
     };
-  }, [projectId, sha256, path, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
+  }, [projectId, sha256, path, xmlContent, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
 
   // Effect 2: Render/swap the active page (instant if prerendered!) and prerender upcoming pages in the background.
   useEffect(() => {

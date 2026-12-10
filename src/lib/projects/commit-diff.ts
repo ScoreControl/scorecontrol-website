@@ -78,6 +78,8 @@ export async function commitDiff(
     truncated = false,
     audio?: Record<string, unknown> | null,
     metadata?: Record<string, unknown> | null,
+    coloredBeforeXml?: string | null,
+    coloredAfterXml?: string | null,
   ): CommitDiffResponse => ({
     parentHash: parent?.hash ?? null,
     commitHash: commit.hash,
@@ -88,6 +90,8 @@ export async function commitDiff(
       truncated,
       ...(audio !== undefined ? { audio } : {}),
       ...(metadata !== undefined ? { metadata } : {}),
+      ...(coloredBeforeXml !== undefined ? { coloredBeforeXml } : {}),
+      ...(coloredAfterXml !== undefined ? { coloredAfterXml } : {}),
     },
   });
 
@@ -119,5 +123,13 @@ export async function commitDiff(
     ...c,
     partName: c.staff && names.length ? staffName(c.staff, names) : null,
   }));
-  return reply("structural_diff", changes, diff.value.truncated, diff.value.audio, diff.value.metadata);
+  return reply(
+    "structural_diff",
+    changes,
+    diff.value.truncated,
+    diff.value.audio,
+    diff.value.metadata,
+    diff.value.colored_before_xml,
+    diff.value.colored_after_xml,
+  );
 }

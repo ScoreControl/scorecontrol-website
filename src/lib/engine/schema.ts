@@ -30,6 +30,8 @@ export const engineDiffSchema = z.object({
   changes: z.array(engineChangeSchema),
   audio: z.record(z.string(), z.unknown()).nullable(),
   metadata: z.record(z.string(), z.unknown()).nullable(),
+  colored_before_xml: z.string().nullable().optional(),
+  colored_after_xml: z.string().nullable().optional(),
 });
 export type EngineDiff = z.infer<typeof engineDiffSchema>;
 

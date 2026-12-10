@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import re
 import sys
+import tempfile
 import traceback
 import xml.etree.ElementTree as ET
 import zipfile
@@ -23,6 +24,9 @@ _LOCATION = re.compile(r"^@@ measure (\d+)(\w*), staff (\d+), beat ([^@]+?) @@$"
 _CHANGE = re.compile(r"^([+-])\((\w[^)]*)\) ?(.*)$")
 MAX_CHANGES = 500
 MAX_TEXT = 300
+MAX_COLORED_XML_BYTES = 1_500_000
+REMOVED_COLOR = "#dc2626"
+ADDED_COLOR = "#15803d"
 
 
 class UnreadableScore(Exception):
@@ -134,24 +138,76 @@ def parse_changes(text: str) -> list[dict[str, Any]]:
     return unique
 
 
+def _export_colored_musicxml(score: Any) -> str | None:
+    """Serialize a music21 Score marked by Visualization.mark_diffs to MusicXML (within Vercel size cap)."""
+    try:
+        with tempfile.TemporaryDirectory(prefix="sc-mxml-") as tmp:
+            out_path = Path(tmp) / "colored.musicxml"
+            score.write("musicxml", makeNotation=False, fp=out_path)
+            raw = out_path.read_bytes()
+            if len(raw) > MAX_COLORED_XML_BYTES:
+                return None
+            return raw.decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001 (colored export is an enhancement; never fail the diff)
+        traceback.print_exc(file=sys.stderr)
+        return None
+
+
 def diff_files(before: Path, after: Path, before_native: Path | None = None, after_native: Path | None = None) -> dict[str, Any]:
-    """Notation changes between two MusicXML/MXL files, plus audio and metadata changes when both .mscz/.mscx exist."""
-    from musicdiff import diff_scores
+    """Notation changes between two MusicXML/MXL files, plus colored MusicXML and optional audio/metadata."""
+    import converter21
+    import music21 as m21
+    from musicdiff import AnnScore, Comparison, DetailLevel, Visualization, diff_scores
 
     _check_musicxml(before, "The earlier version")
     _check_musicxml(after, "The later version")
     try:
-        notation = diff_scores(before, after, include_audio=False, include_meta=False)
+        converter21.register()
+        sc1 = m21.converter.parse(before, forceSource=True)
+        sc2 = m21.converter.parse(after, forceSource=True)
+        ann1 = AnnScore(sc1, DetailLevel.Default)
+        ann2 = AnnScore(sc2, DetailLevel.Default)
+        ops, cost = Comparison.annotated_scores_diff(ann1, ann2)
+        notation_text = Visualization.get_text_output(sc1, sc2, ops, score1Name=str(before), score2Name=str(after)) or ""
     except _music21_errors() as error:
         raise UnreadableScore(f"The score couldn't be read ({error}).") from error
-    changes = parse_changes(notation.notation_text)
+
+    colored_before_xml: str | None = None
+    colored_after_xml: str | None = None
+    if cost > 0 and ops:
+        # Mark up both scores in pure Python using musicdiff's own Visualization.mark_diffs
+        # (red on before/removed, green on after/added) without requiring MuseScore or PDF output.
+        orig_colors = dict(Visualization.COLOR_FOR_OPNAME)
+        try:
+            Visualization.COLOR_FOR_OPNAME = {
+                "inserted": ADDED_COLOR,
+                "deleted": REMOVED_COLOR,
+                "changed": REMOVED_COLOR,
+            }
+            Visualization.mark_diffs(sc1, sc2, ops)
+            colored_before_xml = _export_colored_musicxml(sc1)
+            raw_after = _export_colored_musicxml(sc2)
+            if raw_after is not None:
+                # On the "after" score, changed elements should display green alongside insertions.
+                colored_after_xml = (
+                    raw_after.replace(REMOVED_COLOR.upper(), ADDED_COLOR.upper())
+                    .replace(REMOVED_COLOR.lower(), ADDED_COLOR.lower())
+                )
+        except Exception:  # noqa: BLE001
+            traceback.print_exc(file=sys.stderr)
+        finally:
+            Visualization.COLOR_FOR_OPNAME = orig_colors
+
+    changes = parse_changes(notation_text)
     result: dict[str, Any] = {
         "engine": ENGINE_VERSION,
-        "cost": int(notation.notation_cost or 0),
+        "cost": int(cost or 0),
         "truncated": len(changes) > MAX_CHANGES,
         "changes": changes[:MAX_CHANGES],
         "audio": None,
         "metadata": None,
+        "colored_before_xml": colored_before_xml,
+        "colored_after_xml": colored_after_xml,
     }
     if before_native is not None and after_native is not None:
         try:
