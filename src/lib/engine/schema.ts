@@ -20,6 +20,13 @@ export const engineChangeSchema = z.object({
   kind: z.string(),
   before: z.string().nullable(),
   after: z.string().nullable(),
+  /** Optional structured hints from musicdiff's op_list for exact OSMD engraving coloring. */
+  whole_measure: z.boolean().optional(),
+  note_index_before: z.number().int().nullable().optional(),
+  note_index_after: z.number().int().nullable().optional(),
+  voice: z.string().nullable().optional(),
+  expression_before: z.string().nullable().optional(),
+  expression_after: z.string().nullable().optional(),
 });
 export type EngineChange = z.infer<typeof engineChangeSchema>;
 
