@@ -1,8 +1,8 @@
 """Diff and merge on local files, returning JSON-ready dicts. No HTTP or Storage here, so it is easy to test.
 
-The diff runs musicdiff on MusicXML (no MuseScore program needed), plus the MuseScore audio and metadata
-layers when both inputs are .mscz files. The merge runs musicdiff's measure-level 3-way merge on .mscz
-files, which only unzips and edits XML.
+The diff runs vendored musicdiff on MusicXML/MXL (no MuseScore program needed), plus ScoreControl's
+MuseScore audio and metadata layers when native .mscz/.mscx inputs are supplied. The merge runs
+ScoreControl's measure-level 3-way merge on .mscz/.mscx files, which only unzips and edits XML.
 """
 
 from __future__ import annotations
@@ -15,7 +15,11 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
-ENGINE_VERSION = "musicdiff-new-library@26ee46e"
+_VENDOR_DIR = str(Path(__file__).resolve().parent / "_vendor")
+if _VENDOR_DIR not in sys.path:
+    sys.path.insert(0, _VENDOR_DIR)
+
+ENGINE_VERSION = "scorecontrol-engine-vendored@26ee46e"
 
 # The location header musicdiff's text output puts before each change, e.g. "@@ measure 3b, staff 2, beat 1.5 @@".
 # Mirrors LOC_PATTERN in musicdiff/visualization.py at the pinned commit; tests fail if the format changes.
@@ -235,23 +239,49 @@ def _enrich_changes_from_ops(changes: list[dict[str, Any]], ops: list[Any]) -> l
     return enriched
 
 
+def _diff_notation(before: Path, after: Path) -> tuple[int, list[Any], str]:
+    """Run notation-level diffing through vendored musicdiff (including glissando & instrument tracking)."""
+    import converter21
+    import music21 as m21
+    from musicdiff import AnnScore, Comparison, DetailLevel, Visualization, _getScoreLists
+
+    converter21.register()
+    sc_obj1 = m21.converter.parse(before, forceSource=True)
+    sc_obj2 = m21.converter.parse(after, forceSource=True)
+    score_list1, score_list2 = _getScoreLists(sc_obj1, sc_obj2)  # type: ignore[arg-type]
+
+    notation_cost = 0
+    all_ops: list[Any] = []
+    text_parts: list[str] = []
+    name1, name2 = str(before), str(after)
+    for sc1, sc2 in zip(score_list1, score_list2):
+        ann1 = AnnScore(sc1, DetailLevel.Default)
+        ann2 = AnnScore(sc2, DetailLevel.Default)
+        ops, cost = Comparison.annotated_scores_diff(ann1, ann2)
+        notation_cost += cost
+        all_ops.extend(ops)
+        txt = Visualization.get_text_output(sc1, sc2, ops, score1Name=name1, score2Name=name2)
+        if txt:
+            text_parts.append(txt)
+
+    return notation_cost, all_ops, "\n".join(text_parts)
+
+
 def diff_files(before: Path, after: Path, before_native: Path | None = None, after_native: Path | None = None) -> dict[str, Any]:
     """Notation changes between two MusicXML/MXL files, enriched with op_list metadata plus optional audio/metadata."""
-    from musicdiff import diff_scores
-
     _check_musicxml(before, "The earlier version")
     _check_musicxml(after, "The later version")
     try:
-        notation = diff_scores(before, after, include_audio=False, include_meta=False)
+        notation_cost, notation_ops, notation_text = _diff_notation(before, after)
     except _music21_errors() as error:
         raise UnreadableScore(f"The score couldn't be read ({error}).") from error
     changes = _enrich_changes_from_ops(
-        parse_changes(notation.notation_text),
-        list(getattr(notation, "notation_ops", None) or []),
+        parse_changes(notation_text),
+        notation_ops,
     )
     result: dict[str, Any] = {
         "engine": ENGINE_VERSION,
-        "cost": int(notation.notation_cost or 0),
+        "cost": int(notation_cost or 0),
         "truncated": len(changes) > MAX_CHANGES,
         "changes": changes[:MAX_CHANGES],
         "audio": None,
@@ -259,11 +289,21 @@ def diff_files(before: Path, after: Path, before_native: Path | None = None, aft
     }
     if before_native is not None and after_native is not None:
         try:
+            from .musescore import (
+                MUSESCORE_EXTENSIONS,
+                MuseScoreArchive,
+                diff_audio_settings,
+                diff_musescore_metadata,
+            )
+
             _check_musescore(before_native, "The earlier MuseScore file")
             _check_musescore(after_native, "The later MuseScore file")
-            extra = diff_scores(before_native, after_native, include_notation=False)
-            result["audio"] = extra.audio_diff.to_dict() if extra.audio_diff is not None else None
-            result["metadata"] = extra.meta_diff.to_dict() if extra.meta_diff is not None else None
+            arch1 = MuseScoreArchive.load(before_native) if before_native.suffix.lower() in MUSESCORE_EXTENSIONS else None
+            arch2 = MuseScoreArchive.load(after_native) if after_native.suffix.lower() in MUSESCORE_EXTENSIONS else None
+            audio_diff = diff_audio_settings(arch1 or before_native, arch2 or after_native)
+            meta_diff = diff_musescore_metadata(arch1 or before_native, arch2 or after_native)
+            result["audio"] = audio_diff.to_dict() if audio_diff is not None else None
+            result["metadata"] = meta_diff.to_dict() if meta_diff is not None else None
         except Exception:  # noqa: BLE001 (optional native layer must never discard a valid notation diff)
             traceback.print_exc(file=sys.stderr)
     return result
@@ -290,7 +330,7 @@ def merge_files(
     resolutions: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """3-way merge of three .mscz/.mscx files into `output`. With unresolved conflicts nothing is written."""
-    from musicdiff.merge import merge_scores
+    from .merge import merge_scores
 
     for path, name in ((base, "The common ancestor's score"), (ours, "The target's score"), (theirs, "The source's score")):
         _check_musescore(path, name)

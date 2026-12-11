@@ -1,4 +1,6 @@
 # Python dependencies for the engine functions in api/engine/ (Vercel installs these for Python functions).
-# musicdiff is the diff team's consolidated library, pinned to one commit of the new-library branch.
-# Bump the commit and ENGINE_VERSION in api/_engine/core.py together.
-musicdiff @ git+https://github.com/ScoreControl/musicdiff@26ee46e4c7c5c83a22b70bbee57f3af754c35cbd
+# The notation diff core (vendored MIT musicdiff + glissando/instrument patches) and ScoreControl's
+# proprietary MuseScore audio/metadata diff & 3-way merge layers live in api/_engine/.
+music21>=10.5.0
+converter21>=4.0.2
+numpy

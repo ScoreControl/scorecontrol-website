@@ -1,0 +1,11 @@
+Copyright (c) 2026 ScoreControl. All rights reserved.
+
+This repository and its contents are proprietary and confidential.
+Unauthorized copying, modification, distribution, or use of this software,
+via any medium, is strictly prohibited without prior written permission
+from ScoreControl.
+
+Third-party components:
+- `api/_engine/_vendor/musicdiff/` contains notation diff code derived from
+  upstream `musicdiff` (MIT License). See `api/_engine/_vendor/musicdiff/LICENSE`
+  for the full upstream copyright and license notice.

@@ -27,7 +27,7 @@ Keep this file current: update the change log and the branch TODOs with every ch
 | Validation | Zod 4 | |
 | Tests | Vitest 4 (unit, migrations on PGlite), Playwright 1.64 (smoke, integration) | |
 | Runtime | Node `^20.19 \|\| ^22.12 \|\| >=24` | |
-| Score engine | Python 3.12 Vercel functions in `api/engine/`, wrapping the diff team's musicdiff `new-library` (pinned commit in `requirements.txt`) | Tests with pytest (`tests/engine_py/`). No MuseScore program needed. |
+| Score engine | Python 3.12 Vercel functions in `api/engine/`, with vendored MIT `musicdiff` (`api/_engine/_vendor/musicdiff/`) plus proprietary MuseScore diff & 3-way merge layers (`api/_engine/musescore/`, `api/_engine/merge/`) | Tests with pytest (`tests/engine_py/`). No MuseScore program or private git repo dependency needed. |
 
 ## Where things live
 
@@ -94,7 +94,7 @@ Known risks and traps. Update or remove an item when it's resolved.
 - **Merge commits from the engine have a `.mscz` primary and no MusicXML** (no MuseScore program on the server to export one). Diffs and suggestions touching that commit fall back to the rules until the plugin's next normal commit.
 - **Merging scores both branches changed needs a `.mscz` (`role: "native"`) in every version.** The plugin doesn't send one yet; without it, pull requests can only report overlapping bars (`NEEDS_MANUAL_MERGE` otherwise).
 - **Vercel's 4.5 MB request and response limit** applies to commits and blob downloads. The engine functions aren't affected (they read Storage links).
-- **Engine version is pinned** (`requirements.txt` and `ENGINE_VERSION` in `api/_engine/core.py`). The change parser reads musicdiff's text output format; `tests/engine_py` fails if a bump changes it.
+- **Engine code is vendored** (`api/_engine/_vendor/musicdiff/`, `api/_engine/musescore/`, `api/_engine/merge/`, and `ENGINE_VERSION` in `api/_engine/core.py`). `requirements.txt` installs only public PyPI dependencies (`music21`, `converter21`, `numpy`). The change parser reads musicdiff's text output format; `tests/engine_py` fails if an update changes it.
 - **Flaky test:** `tests/auth/supabase-sdk.test.ts:196` can fail across a second boundary. Re-run before assuming a real failure.
 
 ## Git workflow

@@ -494,3 +494,21 @@ def test_no_configured_secret_means_no_access(monkeypatch):
     assert not transport.authorized("Bearer ")
     monkeypatch.setenv("ENGINE_SECRET", "s")
     assert transport.authorized("Bearer s") and not transport.authorized("Bearer t")
+
+
+def test_vendored_musicdiff_is_loaded_with_custom_extensions(tmp_path):
+    """Ensure notation diffs load the vendored musicdiff package (not a global install) with glissando/instrument tracking."""
+    import musicdiff
+    from musicdiff import DetailLevel
+
+    vendor_root = (ROOT / "api" / "_engine" / "_vendor" / "musicdiff").resolve()
+    assert Path(musicdiff.__file__).resolve().parent == vendor_root
+    assert DetailLevel.includesGlissandos(DetailLevel.Default)
+    assert DetailLevel.includesInstruments(DetailLevel.Default)
+
+    before = tmp_path / "violin.musicxml"
+    after = tmp_path / "cello.musicxml"
+    before.write_text(musicxml(["C4"]), encoding="utf-8")
+    after.write_text(musicxml(["C4"]).replace("<part-name>Violin</part-name>", "<part-name>Cello</part-name>"), encoding="utf-8")
+    diff = diff_files(before, after)
+    assert diff["cost"] > 0 and any(c["kind"].lower() == "instrument" for c in diff["changes"]), diff
