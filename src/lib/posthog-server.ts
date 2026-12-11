@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { PostHog } from "posthog-node";
 
 let posthogServer: PostHog | null = null;
@@ -58,8 +59,8 @@ function browserIdentity(request?: Request): { distinctId?: string; sessionId?: 
 }
 
 /**
- * Captures one server-side event and waits briefly for it to be sent. Never throws and never
- * stalls the caller: analytics must not fail the request's own work.
+ * Captures one server-side event and flushes it after the HTTP response is sent via Next.js `after()`
+ * (falling back to an inline flush outside a request scope). Never throws and never stalls the caller.
  */
 export async function captureServerEvent({ event, distinctId, properties, request }: CaptureInput): Promise<void> {
   try {
@@ -75,7 +76,12 @@ export async function captureServerEvent({ event, distinctId, properties, reques
       // No known person: a personless event under a throwaway id, never a shared placeholder.
       posthog.capture({ distinctId: crypto.randomUUID(), event, properties: { ...props, $process_person_profile: false } });
     }
-    await posthog.flush().catch(() => {});
+    try {
+      after(() => posthog.flush().catch(() => {}));
+    } catch {
+      // Outside a Next.js request scope (e.g. unit tests or CLI scripts), flush inline.
+      await posthog.flush().catch(() => {});
+    }
   } catch {
     // Analytics must never break the app
   }
