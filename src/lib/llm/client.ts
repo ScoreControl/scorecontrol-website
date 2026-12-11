@@ -1,5 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
+import { Anthropic as PostHogAnthropic } from "@posthog/ai/anthropic";
+import { getPostHogServer } from "@/lib/posthog-server";
 
 /** The one model the app calls. Contract section 11, decision 3. */
 export const LLM_MODEL = "claude-haiku-5-5";
@@ -12,12 +14,21 @@ export const LLM_MODEL_LABEL = `anthropic/${LLM_MODEL}`;
  */
 export const PRICE_NANO = { input: 100, output: 500 };
 
+/**
+ * An Anthropic client whose calls are captured as PostHog AI Observability generations. Falls back to the
+ * plain client when PostHog is not configured, so the app keeps working without it.
+ */
+export function createAnthropic(apiKey: string): Anthropic {
+  const posthog = getPostHogServer();
+  return posthog ? new PostHogAnthropic({ apiKey, posthog }) : new Anthropic({ apiKey });
+}
+
 let cached: { key: string; client: Anthropic } | undefined;
 
 /** The shared client, or null when ANTHROPIC_API_KEY is unset (the app then uses its rule-based text). */
 export function getAnthropic(): Anthropic | null {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (!key) return null;
-  if (cached?.key !== key) cached = { key, client: new Anthropic({ apiKey: key }) };
+  if (cached?.key !== key) cached = { key, client: createAnthropic(key) };
   return cached.client;
 }

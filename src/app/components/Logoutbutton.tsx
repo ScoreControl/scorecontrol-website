@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import posthog from "posthog-js";
 
 export default function LogoutButton() {
   const [loading, setLoading] = useState(false);
@@ -33,6 +34,7 @@ export default function LogoutButton() {
         }
       }
 
+      posthog.reset();
       router.push("/");
       router.refresh();
     } catch {

@@ -2,7 +2,8 @@ import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import type * as z from "zod";
-import { getAnthropic, LLM_MODEL, PRICE_NANO } from "./client";
+import { createAnthropic, getAnthropic, LLM_MODEL, PRICE_NANO } from "./client";
+import { getPostHogServer } from "@/lib/posthog-server";
 import { getBudget, type Budget } from "./budget";
 import { getUserAnthropicKey } from "./user-key";
 
@@ -39,6 +40,8 @@ export type LlmDeps = { client: Pick<Anthropic, "messages"> | null; budget: Budg
 export type Generate = <S extends z.ZodType>(request: LlmRequest<S>) => Promise<LlmResult<z.infer<S>>>;
 
 const MAX_RETRIES = 2;
+// No conversation concept here, so the server process run is the AI Observability session.
+const AI_SESSION_ID = `server-${crypto.randomUUID()}`;
 const KEY_PROBLEMS = new Set([401, 402, 403, 404]);
 
 /** True when the error means every call would fail the same way, not just this request. */
@@ -73,9 +76,16 @@ export async function generateWith<S extends z.ZodType>(deps: LlmDeps, request: 
     if (!reservation) return { ok: false, reason: "over_budget" };
   }
 
+  // PostHog AI Observability: one trace per call, attributed to the user whose request triggered it.
+  const posthogParams = {
+    posthogDistinctId: request.userId,
+    posthogTraceId: crypto.randomUUID(),
+    posthogProperties: { $ai_session_id: AI_SESSION_ID },
+  };
   let response;
   try {
     response = await client.messages.parse({
+      ...posthogParams,
       model: LLM_MODEL,
       max_tokens: request.maxTokens,
       system: request.system,
@@ -117,7 +127,16 @@ export async function generateWith<S extends z.ZodType>(deps: LlmDeps, request: 
 export const generate: Generate = async (request) => {
   const userKey = await getUserAnthropicKey(request.userId);
   if (userKey) {
-    return generateWith({ client: new Anthropic({ apiKey: userKey }), budget: null, byok: true }, request);
+    return generateAndFlush({ client: createAnthropic(userKey), budget: null, byok: true }, request);
   }
-  return generateWith({ client: getAnthropic(), budget: getBudget() }, request);
+  return generateAndFlush({ client: getAnthropic(), budget: getBudget() }, request);
 };
+
+/** Sends the call's captured generation before the request or job ends; never fails or stalls the result. */
+async function generateAndFlush<S extends z.ZodType>(deps: LlmDeps, request: LlmRequest<S>) {
+  try {
+    return await generateWith(deps, request);
+  } finally {
+    await getPostHogServer()?.flush().catch(() => {});
+  }
+}

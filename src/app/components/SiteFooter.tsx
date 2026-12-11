@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { FooterFeedbackButton } from "@/components/ui/FeedbackModal";
 
 const PLUGIN_REPO_URL = "https://github.com/ScoreControl/musescore-plugin";
 
@@ -47,6 +48,7 @@ export default function SiteFooter() {
           <Link href="/signup" className="hover:text-secondary hover:underline">
             Create Account
           </Link>
+          <FooterFeedbackButton />
         </nav>
       </div>
     </footer>

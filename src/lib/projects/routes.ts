@@ -11,6 +11,7 @@ import { createCommit, type UploadedFile } from "./commit";
 import { suggestCommitMessage } from "./suggest";
 import { runJobsAfterResponse } from "@/lib/jobs/schedule";
 import * as members from "./members";
+import { captureServerEvent } from "@/lib/posthog-server";
 
 // Route handlers for section 5 of docs/api-contract.md. Role checks live in the service.
 
@@ -32,7 +33,9 @@ export const handleListProjects = (request: NextRequest) =>
 export const handleCreateProject = (request: NextRequest) =>
   withApiRoute(request, async (caller) => {
     const input = validate(createProjectRequestSchema, await body(request));
-    return apiJson(await service.createProject(caller.id, input), 201);
+    const result = await service.createProject(caller.id, input);
+    await captureServerEvent({ event: "project_created", distinctId: caller.id, request, properties: { project_id: result.project.id, via: caller.via } });
+    return apiJson(result, 201);
   });
 
 export const handleGetProject = (request: NextRequest, { params }: Ctx<{ id: string }>) =>
@@ -55,7 +58,9 @@ export const handleCreateBranch = (request: NextRequest, { params }: Ctx<{ id: s
   withApiRoute(request, async (caller) => {
     const { id } = await params;
     const input = validate(createBranchRequestSchema, await body(request));
-    return apiJson(await service.createBranch(caller.id, id, input), 201);
+    const result = await service.createBranch(caller.id, id, input);
+    await captureServerEvent({ event: "branch_created", distinctId: caller.id, request, properties: { project_id: id, via: caller.via } });
+    return apiJson(result, 201);
   });
 
 export const handleUpdateBranch = (request: NextRequest, { params }: Ctx<{ id: string; name: string[] }>) =>
@@ -158,8 +163,25 @@ export const handleCreateCommit = (request: NextRequest, { params }: Ctx<{ id: s
       throw apiError("INVALID_REQUEST", "Idempotency-Key must be 8 to 128 letters, digits, '_' or '-'.");
     }
     await enforceSubjectLimit("commit", caller.id);
-    const { metadata, parts } = await readFilesForm(request, commitMetadataSchema);
-    const result = await createCommit(caller.id, id, metadata, parts, key);
+    let result: Awaited<ReturnType<typeof createCommit>>;
+    let fileCount = 0;
+    try {
+      const { metadata, parts } = await readFilesForm(request, commitMetadataSchema);
+      fileCount = metadata.files.length;
+      result = await createCommit(caller.id, id, metadata, parts, key);
+    } catch (err) {
+      const errorCode = err && typeof err === "object" && "code" in err && typeof err.code === "string" ? err.code : "UNKNOWN_ERROR";
+      await captureServerEvent({ event: "score_upload_failed", distinctId: caller.id, request, properties: {
+        project_id: id, error_code: errorCode, via: caller.via,
+      } });
+      throw err;
+    }
+    const commitProps = {
+      project_id: id, file_count: fileCount, new_branch_created: result.branch.created, via: caller.via,
+    };
+    await captureServerEvent({ event: "commit_created", distinctId: caller.id, request, properties: commitProps });
+    await captureServerEvent({ event: "version_saved", distinctId: caller.id, request, properties: commitProps });
+    await captureServerEvent({ event: "score_upload_succeeded", distinctId: caller.id, request, properties: commitProps });
     // The commit queued its summary job; start the queue once the response is out.
     runJobsAfterResponse();
     return apiJson(result, 201);
@@ -183,7 +205,9 @@ export const handleUpdateProject = (request: NextRequest, { params }: Ctx<{ id: 
 
 export const handleDeleteProject = (request: NextRequest, { params }: Ctx<{ id: string }>) =>
   withApiRoute(request, async (caller) => {
-    await service.deleteProject(caller.id, (await params).id);
+    const { id } = await params;
+    await service.deleteProject(caller.id, id);
+    await captureServerEvent({ event: "project_deleted", distinctId: caller.id, request, properties: { project_id: id } });
     return new NextResponse(null, { status: 204 });
   });
 
@@ -201,7 +225,9 @@ export const handleAddMember = (request: NextRequest, { params }: Ctx<{ id: stri
   withApiRoute(request, async (caller) => {
     const { id } = await params;
     const input = validate(addMemberRequestSchema, await body(request));
-    return apiJson(await members.addMember(caller.id, id, input), 201);
+    const result = await members.addMember(caller.id, id, input);
+    await captureServerEvent({ event: "project_member_added", distinctId: caller.id, request, properties: { project_id: id, role: result.member.role } });
+    return apiJson(result, 201);
   });
 
 export const handleUpdateMember = (request: NextRequest, { params }: Ctx<{ id: string; userId: string }>) =>

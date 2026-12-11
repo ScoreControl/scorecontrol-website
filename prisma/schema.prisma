@@ -41,6 +41,7 @@ model User {
   mergedPullRequests PullRequest[]    @relation("PullRequestMergedBy")
   idempotencyKeys    IdempotencyKey[]
   llmKey             UserLlmKey?
+  feedbackReports    FeedbackReport[]
 
   @@map("users")
 }
@@ -440,4 +441,39 @@ model UserLlmKey {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@map("user_llm_keys")
+}
+
+// ─── User feedback & diff/merge issue reports ───────────────────────────────
+
+enum FeedbackKind {
+  FEEDBACK
+  DIFF_ISSUE
+  MERGE_ISSUE
+
+  @@map("feedback_kind")
+}
+
+/// Site-wide feedback and one-click diff/merge issue reports. Anonymous visitors can submit too.
+model FeedbackReport {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId         String?      @map("user_id") @db.Uuid
+  kind           FeedbackKind @default(FEEDBACK)
+  /// Optional category for general feedback: "bug", "friction", "feature", "other".
+  category       String?
+  message        String
+  pageUrl        String?      @map("page_url")
+  projectId      String?      @map("project_id") @db.Uuid
+  commitHash     String?      @map("commit_hash")
+  baseCommitHash String?      @map("base_commit_hash")
+  pullNumber     Int?         @map("pull_number")
+  measure        String?
+  staff          String?
+  context        Json?
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([kind, createdAt])
+  @@index([projectId])
+  @@map("feedback_reports")
 }

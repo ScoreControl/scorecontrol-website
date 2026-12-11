@@ -6,6 +6,7 @@ import {
   SITE_TITLE,
   SITE_URL,
 } from "@/lib/site";
+import { FeedbackProvider } from "@/components/ui/FeedbackModal";
 import "./globals.css";
 
 const geistSans = Geist({
@@ -65,7 +66,9 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} ${sourceSerif.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">{children}</body>
+      <body className="min-h-full flex flex-col">
+        <FeedbackProvider>{children}</FeedbackProvider>
+      </body>
     </html>
   );
 }

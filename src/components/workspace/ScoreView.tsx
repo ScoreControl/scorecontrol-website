@@ -38,6 +38,7 @@ import {
   formatFileFormat,
   formatFileRole,
 } from "@/lib/ui/copy";
+import { useFeedbackModal } from "@/components/ui/FeedbackModal";
 import ScoreLayerDiffSection, {
   countLayerDiffChanges,
 } from "./ScoreLayerDiffSection";
@@ -66,6 +67,7 @@ export default function ScoreView({
   onCreateBranchFrom: (hash: string) => void;
   onToast: (msg: string) => void;
 }) {
+  const { openFeedback } = useFeedbackModal();
   const fetchKey = `${projectId}:${commitHash}`;
   const [loadedKey, setLoadedKey] = useState("");
   const [commit, setCommit] = useState<CommitDetail | null>(null);
@@ -469,6 +471,30 @@ export default function ScoreView({
                   }`}
                 >
                   Text summary
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openFeedback({
+                      kind: "DIFF_ISSUE",
+                      projectId,
+                      commitHash,
+                      baseCommitHash: activeBaseHash || undefined,
+                      measure:
+                        activeRange?.from != null && activeRange?.to != null
+                          ? activeRange.from === activeRange.to
+                            ? String(activeRange.from)
+                            : `${activeRange.from}-${activeRange.to}`
+                          : selectedMeasure
+                            ? String(selectedMeasure.measure)
+                            : undefined,
+                      staff: selectedMeasure?.part,
+                      context: { viewMode, diffDisplay, diffSide },
+                    })
+                  }
+                  className="rounded-md border border-[var(--line)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
+                >
+                  Report diff issue
                 </button>
               </div>
             )}

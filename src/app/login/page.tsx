@@ -3,6 +3,7 @@
 import { Suspense, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import posthog from "posthog-js";
 import InteractiveStaffBackground from "../components/InteractiveStaffBackground";
 import SiteLayout from "../components/SiteLayout";
 import { heroFont } from "../fonts";
@@ -76,6 +77,15 @@ function LoginForm() {
             : "Unable to sign in. Check your details and try again.",
         );
         return;
+      }
+
+      const data = await response.json().catch(() => null);
+      const user = data?.data?.user;
+      if (typeof user?.id === "string" && user.id) {
+        posthog.identify(user.id, {
+          ...(user.email ? { email: user.email } : {}),
+          ...(user.username ? { username: user.username } : {}),
+        });
       }
 
       router.push(safeNext);

@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import posthog from "posthog-js";
 import { apiFetch, ApiClientError } from "@/lib/ui/api";
 import type { NavUser } from "@/app/components/NavbarUserMenu";
 
@@ -161,6 +162,7 @@ export default function AccountClient({ user }: { user: NavUser }) {
         method: "DELETE",
         body: JSON.stringify({}),
       });
+      posthog.reset();
       router.push("/");
       router.refresh();
     } catch (err) {
@@ -275,7 +277,7 @@ export default function AccountClient({ user }: { user: NavUser }) {
               placeholder="sk-ant-api03-..."
               value={llmKeyInput}
               onChange={(e) => setLlmKeyInput(e.target.value)}
-              className="h-10 w-full rounded-md border border-[var(--line)] px-3 font-mono text-xs outline-none focus:border-primary"
+              className="ph-no-capture h-10 w-full rounded-md border border-[var(--line)] px-3 font-mono text-xs outline-none focus:border-primary"
             />
           </div>
           {llmKeyError && (

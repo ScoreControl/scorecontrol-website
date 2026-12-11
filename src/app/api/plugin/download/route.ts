@@ -1,9 +1,11 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { captureServerEvent } from "@/lib/posthog-server";
+import { logServer } from "@/lib/posthog-logger";
 
 const UPSTREAM_PLUGIN_URL =
   "https://raw.githubusercontent.com/ScoreControl/musescore-plugin/main/ScoreControlPlugin.qml";
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
     const upstream = await fetch(UPSTREAM_PLUGIN_URL, {
       signal: AbortSignal.timeout(10_000),
@@ -11,6 +13,8 @@ export async function GET() {
     });
 
     if (!upstream.ok) {
+      logServer("warn", "Plugin download failed: upstream returned an error", { upstream_status: upstream.status });
+      await captureServerEvent({ event: "plugin_install_failed", request, properties: { reason: "download_upstream_error", upstream_status: upstream.status } });
       return NextResponse.json(
         {
           error: {
@@ -25,6 +29,10 @@ export async function GET() {
 
     const bytes = await upstream.arrayBuffer();
 
+    await captureServerEvent({ event: "plugin_downloaded", request });
+    await captureServerEvent({ event: "plugin_install_started", request, properties: { size_bytes: bytes.byteLength } });
+    logServer("info", "Plugin download served", { size_bytes: bytes.byteLength });
+
     return new NextResponse(bytes, {
       status: 200,
       headers: {
@@ -36,6 +44,7 @@ export async function GET() {
       },
     });
   } catch {
+    await captureServerEvent({ event: "plugin_install_failed", request, properties: { reason: "download_network_error" } });
     return NextResponse.json(
       {
         error: {

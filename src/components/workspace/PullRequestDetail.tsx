@@ -27,6 +27,7 @@ import {
   formatPullStatus,
 } from "@/lib/ui/copy";
 import EngravingLoader from "@/components/ui/EngravingLoader";
+import { useFeedbackModal } from "@/components/ui/FeedbackModal";
 import ScoreLayerDiffSection from "./ScoreLayerDiffSection";
 import ScoreSheetViewer from "./ScoreSheetViewer";
 
@@ -47,6 +48,7 @@ export default function PullRequestDetail({
   onMerged: () => void;
   onToast: (msg: string) => void;
 }) {
+  const { openFeedback } = useFeedbackModal();
   const fetchKey = `${projectId}:${pullNumber}`;
   const [loadedKey, setLoadedKey] = useState("");
   const [pr, setPr] = useState<PullRequest | null>(null);
@@ -557,6 +559,31 @@ export default function PullRequestDetail({
               >
                 {showConflictText ? "Hide text summary" : "Text summary"}
               </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openFeedback({
+                    kind: "MERGE_ISSUE",
+                    projectId,
+                    pullNumber,
+                    measure:
+                      activeConflict?.measure != null
+                        ? String(activeConflict.measure)
+                        : undefined,
+                    staff: activeConflict?.staff ?? undefined,
+                    context: activeConflict
+                      ? {
+                          conflictKey: activeConflict.key,
+                          layer: activeConflict.layer,
+                          location: activeConflict.location,
+                        }
+                      : undefined,
+                  })
+                }
+                className="rounded-md border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-medium text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
+              >
+                Report merge issue
+              </button>
               {canEdit && (
                 <>
                   <button
@@ -879,6 +906,26 @@ export default function PullRequestDetail({
                 }`}
               >
                 Text summary
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  openFeedback({
+                    kind: "DIFF_ISSUE",
+                    projectId,
+                    pullNumber,
+                    measure:
+                      activeRange?.from != null && activeRange?.to != null
+                        ? activeRange.from === activeRange.to
+                          ? String(activeRange.from)
+                          : `${activeRange.from}-${activeRange.to}`
+                        : undefined,
+                    context: { diffMode, diffSide },
+                  })
+                }
+                className="rounded-md border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-medium text-[var(--ink-2)] hover:border-secondary hover:text-secondary"
+              >
+                Report diff issue
               </button>
             </div>
           </div>

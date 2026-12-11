@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import posthog from "posthog-js";
 import { apiFetch, ApiClientError } from "@/lib/ui/api";
 import type { NavUser } from "@/app/components/NavbarUserMenu";
 
@@ -75,6 +76,7 @@ export default function SetupPasswordClient({
         body: "{}",
       });
     } finally {
+      posthog.reset();
       router.replace("/login");
       router.refresh();
     }

@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import posthog from "posthog-js";
 import { avatarInfo } from "@/lib/ui/format";
 
 const PLUGIN_DOWNLOAD_URL = "/api/plugin/download";
@@ -95,6 +96,20 @@ export default function NavbarUserMenu({ user }: { user?: NavUser | null }) {
   const pathname = usePathname();
   const [signingOut, setSigningOut] = useState(false);
 
+  // Re-attach a restored session (page reload, Google sign-in redirect) to the stable user id.
+  // Password login and signup identify directly; the distinct id check keeps this from repeating.
+  const userId = user?.id;
+  const userEmail = user?.email;
+  const userName = user?.username;
+  useEffect(() => {
+    if (!userId || !posthog.__loaded) return;
+    if (posthog.get_distinct_id() === userId) return;
+    posthog.identify(userId, {
+      ...(userEmail ? { email: userEmail } : {}),
+      ...(userName ? { username: userName } : {}),
+    });
+  }, [userId, userEmail, userName]);
+
   async function handleSignOut() {
     if (signingOut) return;
     setSigningOut(true);
@@ -104,6 +119,7 @@ export default function NavbarUserMenu({ user }: { user?: NavUser | null }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({}),
       });
+      posthog.reset();
       router.push("/");
       router.refresh();
     } finally {

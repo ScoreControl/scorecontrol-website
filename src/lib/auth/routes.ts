@@ -12,6 +12,8 @@ import {
 import { assertMutationOrigin, authJson, errorResponse, logAuthFailure, noStore, readJson } from "./http";
 import { claimUsername, deleteAuthAccount, findUsernameAccount, resolveLoginIdentity } from "./usernames";
 import { getDb } from "@/lib/db";
+import { captureServerEvent } from "@/lib/posthog-server";
+import { logServer } from "@/lib/posthog-logger";
 import { deleteProjectBlobs } from "@/lib/storage";
 import { CONFIRM_PATH, HOME_PATH, RESET_PASSWORD_PATH, loginPath, type LoginError } from "./paths";
 import { hasRecentEmailProof, reauthenticationRequired, updatePassword, verifyCurrentPassword } from "./password";
@@ -60,6 +62,7 @@ export function handleSignup(request: NextRequest) {
     if (!data.session || !data.user) return authJson({ status: "confirmation_required" }, 202);
     bridge.savePreference();
     bridge.commitSession();
+    await captureServerEvent({ event: "user_signed_up", distinctId: data.user.id, request, properties: { method: "password" } });
     return authJson({ status: "authenticated", user: await authUser(data.user) }, 201);
   });
 }
@@ -94,12 +97,21 @@ async function pluginLogin(request: NextRequest, input: LoginInput) {
   const deadline = createAuthDeadline(request.signal);
   const client = createEphemeralClient(deadline.signal);
   const { data, error } = await deadline.execute(() => client.auth.signInWithPassword({ email: identity.email, password: input.password }));
-  if (error) throw providerError(error);
-  if (!data.session || !data.user) throw invalidCredentials();
-  if (identity.id && data.user.id !== identity.id) {
-    await deadline.execute(() => client.auth.signOut({ scope: "local" })).catch(() => undefined);
+  if (error) {
+    await captureServerEvent({ event: "plugin_install_failed", request, properties: { reason: "plugin_login_failed" } });
+    throw providerError(error);
+  }
+  if (!data.session || !data.user) {
+    await captureServerEvent({ event: "plugin_install_failed", request, properties: { reason: "plugin_login_no_session" } });
     throw invalidCredentials();
   }
+  if (identity.id && data.user.id !== identity.id) {
+    await deadline.execute(() => client.auth.signOut({ scope: "local" })).catch(() => undefined);
+    await captureServerEvent({ event: "plugin_install_failed", request, properties: { reason: "plugin_login_identity_mismatch" } });
+    throw invalidCredentials();
+  }
+  await captureServerEvent({ event: "user_logged_in", distinctId: data.user.id, request, properties: { client: "plugin" } });
+  await captureServerEvent({ event: "plugin_install_completed", distinctId: data.user.id, request, properties: { client: "plugin" } });
   return authJson({ ...pluginTokens(data.session), user: await authUser(data.user) });
 }
 
@@ -123,6 +135,8 @@ export function handleLogin(request: NextRequest) {
     }
     bridge.savePreference();
     bridge.commitSession();
+    await captureServerEvent({ event: "user_logged_in", distinctId: data.user.id, request, properties: { client: "web", remember_me: input.rememberMe } });
+    logServer("info", "Web login succeeded", { posthogDistinctId: data.user.id, remember_me: input.rememberMe });
     return authJson({ user: await authUser(data.user) });
   });
 }
@@ -410,6 +424,7 @@ export function handleDeleteAccount(request: NextRequest) {
     const owned = await getDb().project.findMany({ where: { ownerId: user.id }, select: { id: true } });
     await deleteAuthAccount(user.id);
     await Promise.all(owned.map((project) => deleteProjectBlobs(project.id).catch(() => {})));
+    await captureServerEvent({ event: "account_deleted", distinctId: user.id, request, properties: { owned_project_count: owned.length } });
     bridge.clear(true);
     return noStore(new NextResponse(null, { status: 204 }));
   });
