@@ -2,49 +2,63 @@ import { NextResponse, type NextRequest } from "next/server";
 import { captureServerEvent } from "@/lib/posthog-server";
 import { logServer } from "@/lib/posthog-logger";
 
-const UPSTREAM_PLUGIN_URL =
+const UPSTREAM_RELEASE_URL =
+  "https://github.com/ScoreControl/musescore-plugin/releases/latest/download/ScoreControlPlugin.qml";
+const UPSTREAM_FALLBACK_URL =
   "https://raw.githubusercontent.com/ScoreControl/musescore-plugin/main/ScoreControlPlugin.qml";
 
-export async function GET(request: NextRequest) {
+type DownloadSource = "release" | "main_fallback";
+
+function extractPluginVersion(bytes: ArrayBuffer): string | null {
+  const head = new TextDecoder().decode(bytes.slice(0, 2048));
+  const match = head.match(/^\s*version:\s*"([^"]+)"/m);
+  return match?.[1]?.trim() || null;
+}
+
+async function fetchUpstream(
+  url: string,
+): Promise<{ ok: true; response: Response } | { ok: false; status?: number }> {
   try {
-    const upstream = await fetch(UPSTREAM_PLUGIN_URL, {
+    const response = await fetch(url, {
       signal: AbortSignal.timeout(10_000),
       next: { revalidate: 300 },
     });
-
-    if (!upstream.ok) {
-      logServer("warn", "Plugin download failed: upstream returned an error", { upstream_status: upstream.status });
-      await captureServerEvent({ event: "plugin_install_failed", request, properties: { reason: "download_upstream_error", upstream_status: upstream.status } });
-      return NextResponse.json(
-        {
-          error: {
-            code: "PLUGIN_UNAVAILABLE",
-            message:
-              "Could not download the MuseScore plugin right now. Please try again shortly.",
-          },
-        },
-        { status: 502 },
-      );
+    if (!response.ok) {
+      return { ok: false, status: response.status };
     }
-
-    const bytes = await upstream.arrayBuffer();
-
-    await captureServerEvent({ event: "plugin_downloaded", request });
-    await captureServerEvent({ event: "plugin_install_started", request, properties: { size_bytes: bytes.byteLength } });
-    logServer("info", "Plugin download served", { size_bytes: bytes.byteLength });
-
-    return new NextResponse(bytes, {
-      status: 200,
-      headers: {
-        "Content-Type": "application/octet-stream",
-        "Content-Disposition": 'attachment; filename="ScoreControlPlugin.qml"',
-        "X-Content-Type-Options": "nosniff",
-        "Cache-Control":
-          "public, max-age=300, s-maxage=300, stale-while-revalidate=3600",
-      },
-    });
+    return { ok: true, response };
   } catch {
-    await captureServerEvent({ event: "plugin_install_failed", request, properties: { reason: "download_network_error" } });
+    return { ok: false };
+  }
+}
+
+export async function GET(request: NextRequest) {
+  let source: DownloadSource = "release";
+  let result = await fetchUpstream(UPSTREAM_RELEASE_URL);
+
+  if (!result.ok) {
+    logServer(
+      "warn",
+      "Plugin release download unavailable; falling back to main branch",
+      { upstream_status: result.status },
+    );
+    source = "main_fallback";
+    result = await fetchUpstream(UPSTREAM_FALLBACK_URL);
+  }
+
+  if (!result.ok) {
+    const reason =
+      result.status !== undefined
+        ? "download_upstream_error"
+        : "download_network_error";
+    logServer("warn", "Plugin download failed: all upstreams unavailable", {
+      upstream_status: result.status,
+    });
+    await captureServerEvent({
+      event: "plugin_install_failed",
+      request,
+      properties: { reason, upstream_status: result.status },
+    });
     return NextResponse.json(
       {
         error: {
@@ -56,4 +70,43 @@ export async function GET(request: NextRequest) {
       { status: 502 },
     );
   }
+
+  const bytes = await result.response.arrayBuffer();
+  const pluginVersion = extractPluginVersion(bytes);
+
+  await captureServerEvent({
+    event: "plugin_downloaded",
+    request,
+    properties: {
+      source,
+      ...(pluginVersion ? { plugin_version: pluginVersion } : {}),
+    },
+  });
+  await captureServerEvent({
+    event: "plugin_install_started",
+    request,
+    properties: {
+      size_bytes: bytes.byteLength,
+      source,
+      ...(pluginVersion ? { plugin_version: pluginVersion } : {}),
+    },
+  });
+  logServer("info", "Plugin download served", {
+    size_bytes: bytes.byteLength,
+    source,
+    ...(pluginVersion ? { plugin_version: pluginVersion } : {}),
+  });
+
+  const headers: Record<string, string> = {
+    "Content-Type": "application/octet-stream",
+    "Content-Disposition": 'attachment; filename="ScoreControlPlugin.qml"',
+    "X-Content-Type-Options": "nosniff",
+    "Cache-Control":
+      "public, max-age=300, s-maxage=300, stale-while-revalidate=3600",
+  };
+  if (pluginVersion) {
+    headers["X-Plugin-Version"] = pluginVersion;
+  }
+
+  return new NextResponse(bytes, { status: 200, headers });
 }

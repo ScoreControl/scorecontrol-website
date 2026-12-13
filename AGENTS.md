@@ -108,6 +108,9 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-13, `main`:** Set up semantic-versioned (`major.minor.patch`) GitHub Releases for the MuseScore plugin and updated the website's direct download proxy.
+    - Added `.github/workflows/release.yml` in `musescore-plugin` to validate `vMAJOR.MINOR.PATCH` tags against `ScoreControlPlugin.qml`'s `version` field, generate `SHA256SUMS.txt`, and publish a GitHub Release with `ScoreControlPlugin.qml` attached; bumped `ScoreControlPlugin.qml` to `0.1.0` and updated `musescore-plugin/README.md`.
+    - Updated `src/app/api/plugin/download/route.ts` to fetch `ScoreControlPlugin.qml` from `releases/latest/download/ScoreControlPlugin.qml` with automatic fallback to `main` (plus `X-Plugin-Version` header and source/version telemetry), and added `tests/api/plugin-download.test.ts`.
 - **2026-12-10, `main`:** Standardized `.mscx` + `audiosettings.json` across plugin & web uploads and surfaced audio/metadata diffs in the commit diff viewer.
     - Updated `musescore-plugin/ScoreControlPlugin.qml` to read and upload sibling `audiosettings.json` (`role: "attachment"`, `format: "OTHER"`) alongside `.mscx` on commits/suggestions, and restore `audiosettings.json` next to `.mscx` when pulling commits.
     - Extended `src/lib/engine/scores.ts`, `src/lib/engine/client.ts`, and `api/engine/diff.py` to pass optional `before_audio_settings_url` / `after_audio_settings_url` into per-side native temp subdirectories so `musicdiff` computes playback/mixer diffs for `.mscx + audiosettings.json` commits (including cross-format vs `.mscz`).
