@@ -20,6 +20,7 @@ export default function HistoryView({
   onSelectBranch,
   onOpenCommit,
   onStartPullRequest,
+  onShareReviewLink,
   onBranchesChanged,
   onToast,
 }: {
@@ -31,6 +32,7 @@ export default function HistoryView({
   onSelectBranch: (name: string) => void;
   onOpenCommit: (hash: string) => void;
   onStartPullRequest: (fromBranch: string, intoBranch: string) => void;
+  onShareReviewLink?: () => void;
   onBranchesChanged: () => void;
   onToast: (msg: string) => void;
 }) {
@@ -133,6 +135,7 @@ export default function HistoryView({
     ? branches
     : branches.filter((b) => !b.archived);
   const isAdmin = hasRole(role, "admin");
+  const isEditor = hasRole(role, "editor");
 
   return (
     <div className="space-y-5">
@@ -144,15 +147,28 @@ export default function HistoryView({
           </div>
           <h1 className="mt-1 text-3xl font-bold text-[var(--ink)]">History</h1>
         </div>
-        {activeBranchObj?.headHash && (
-          <button
-            type="button"
-            onClick={() => onOpenCommit(activeBranchObj.headHash!)}
-            className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90"
-          >
-            Open latest on {displayBranch(branch)}
-          </button>
-        )}
+        {(isEditor && onShareReviewLink) || activeBranchObj?.headHash ? (
+          <div className="flex flex-wrap items-center gap-2">
+            {isEditor && onShareReviewLink && (
+              <button
+                type="button"
+                onClick={onShareReviewLink}
+                className="rounded-md border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold text-secondary hover:border-primary"
+              >
+                Share Review Link
+              </button>
+            )}
+            {activeBranchObj?.headHash && (
+              <button
+                type="button"
+                onClick={() => onOpenCommit(activeBranchObj.headHash!)}
+                className="rounded-md bg-secondary px-4 py-2 text-sm font-semibold text-white hover:bg-secondary/90"
+              >
+                Open latest on {displayBranch(branch)}
+              </button>
+            )}
+          </div>
+        ) : null}
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">

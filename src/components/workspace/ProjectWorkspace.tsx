@@ -312,13 +312,6 @@ export default function ProjectWorkspace({
               <>
                 <button
                   type="button"
-                  onClick={() => setShareOpen(true)}
-                  className="h-8 rounded-md border border-[var(--line)] bg-white px-2.5 text-xs font-medium text-secondary hover:border-primary"
-                >
-                  Share Review Link
-                </button>
-                <button
-                  type="button"
                   onClick={() => {
                     setBranchError("");
                     setNewBranchFromHash(null);
@@ -382,6 +375,7 @@ export default function ProjectWorkspace({
               setSelectedPullNumber(null);
               setActiveTab("pulls");
             }}
+            onShareReviewLink={() => setShareOpen(true)}
             onBranchesChanged={() => {
               loadWorkspace();
               setRefreshKey((k) => k + 1);
