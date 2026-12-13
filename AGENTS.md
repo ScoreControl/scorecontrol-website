@@ -108,6 +108,11 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-13, `main`:** Implemented Diff playback & arrangement-matched audio using MuseScore's MIT-licensed `MS Basic.sf3` SoundFont.
+    - Added zero-dependency RIFF `sfbk` SF3 parser & lazy HTTP-Range sample loader (`src/lib/ui/sf3Parser.ts`) loading `pdta` (~275 KB) and only the Ogg Vorbis sample slices needed per score from `public/soundfonts/MS Basic.sf3`.
+    - Added `src/lib/ui/audioMix.ts` (`parseAudioSettingsJson`, `parseMusicXmlPartAudio`, contextual GM part-name mapping, solo/mute gain resolution, changed-bars loop helper) and upgraded `src/lib/ui/scoreAudio.ts` with per-part `GainNode`/`StereoPannerNode` buses, real `MS Basic.sf3` playback with timbre-matched fallback, and seamless bar-range looping.
+    - Upgraded `ScoreSheetViewer.tsx` with `audioSettingsUrl`, `defaultSoloStaves`, `defaultLoopRange`, live **Loop** (with changed-bars preset & custom bar range) and collapsible **Mixer** (Solo/Mute/Volume + unobtrusive `MS Basic SoundFont (MIT License)` link), added **Side-by-side** diff mode in `ScoreView.tsx`, **Solo Staff** + bar loop in `PullRequestDetail.tsx` conflict resolution, and a subtle `SoundFont License` link in `SiteFooter.tsx`.
+    - Added capability tests (`tests/ui/sf3-parser.test.ts`, `tests/ui/audio-mix.test.ts`).
 - **2026-12-13, `main`:** Implemented Weeks 1–4 collaboration-sharing features: no-login review links and interactive homepage diff-and-merge demo.
     - Added `ReviewLink` Prisma model + RLS migration (`prisma/migrations/20261213000000_review_links`), `src/lib/review/service.ts`, authenticated manage routes (`/api/projects/[id]/review-links`, `/api/projects/[id]/review-links/[linkId]` with `review_link_created`), and strictly-scoped public routes (`/api/review/[token]` with `review_link_opened`, `/api/review/[token]/blobs/[sha256]`).
     - Added `ShareReviewLinkModal` wired into `ProjectWorkspace.tsx`, public `/review/[token]` page (`src/app/review/[token]/page.tsx`, `PublicReviewClient.tsx`) with score playback, inline diff viewing, and signup prompt only on Comment/Save actions, and extended `ScoreSheetViewer.tsx` to accept `blobUrl` and inline `musicXml`.

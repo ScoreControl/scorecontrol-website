@@ -66,6 +66,7 @@ export default function PullRequestDetail({
     head?: number;
   }>({});
   const [conflictSide, setConflictSide] = useState<"ours" | "theirs">("ours");
+  const [soloConflictStaff, setSoloConflictStaff] = useState(false);
   const [showMeasureOps, setShowMeasureOps] = useState(false);
   const [showConflictText, setShowConflictText] = useState(false);
   const [focusedRangeId, setFocusedRangeId] = useState<string>("all");
@@ -724,29 +725,53 @@ export default function PullRequestDetail({
                         )}
                         )
                       </div>
-                      <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setConflictSide("ours")}
-                          className={`rounded-md px-3 py-1 font-semibold transition ${
-                            conflictSide === "ours"
-                              ? "bg-[var(--del-bg)] text-[var(--del)] shadow-sm ring-1 ring-[var(--del)]/35"
-                              : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-                          }`}
-                        >
-                          {targetLabel}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setConflictSide("theirs")}
-                          className={`rounded-md px-3 py-1 font-semibold transition ${
-                            conflictSide === "theirs"
-                              ? "bg-[var(--add-bg)] text-[var(--add)] shadow-sm ring-1 ring-[var(--add)]/35"
-                              : "text-[var(--ink-2)] hover:text-[var(--ink)]"
-                          }`}
-                        >
-                          {sourceLabel}
-                        </button>
+                      <div className="flex flex-wrap items-center gap-2">
+                        {(() => {
+                          const staffNum = activeConflict.staff
+                            ? Number.parseInt(activeConflict.staff, 10)
+                            : NaN;
+                          if (!Number.isFinite(staffNum) || staffNum <= 0) return null;
+                          return (
+                            <button
+                              type="button"
+                              onClick={() => setSoloConflictStaff((v) => !v)}
+                              aria-pressed={soloConflictStaff}
+                              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                                soloConflictStaff
+                                  ? "bg-[var(--conf)] text-white"
+                                  : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-secondary"
+                              }`}
+                            >
+                              {soloConflictStaff
+                                ? `Soloing Staff ${staffNum} ✓`
+                                : `Solo Staff ${staffNum}`}
+                            </button>
+                          );
+                        })()}
+                        <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setConflictSide("ours")}
+                            className={`rounded-md px-3 py-1 font-semibold transition ${
+                              conflictSide === "ours"
+                                ? "bg-[var(--del-bg)] text-[var(--del)] shadow-sm ring-1 ring-[var(--del)]/35"
+                                : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                            }`}
+                          >
+                            {targetLabel}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setConflictSide("theirs")}
+                            className={`rounded-md px-3 py-1 font-semibold transition ${
+                              conflictSide === "theirs"
+                                ? "bg-[var(--add-bg)] text-[var(--add)] shadow-sm ring-1 ring-[var(--add)]/35"
+                                : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                            }`}
+                          >
+                            {sourceLabel}
+                          </button>
+                        </div>
                       </div>
                     </div>
                     <ScoreSheetViewer
@@ -757,6 +782,17 @@ export default function PullRequestDetail({
                       path={
                         conflictSide === "ours" ? targetXml.path : headXml.path
                       }
+                      defaultSoloStaves={(() => {
+                        if (!soloConflictStaff || !activeConflict.staff) return undefined;
+                        const staffNum = Number.parseInt(activeConflict.staff, 10);
+                        return Number.isFinite(staffNum) && staffNum > 0
+                          ? [staffNum]
+                          : undefined;
+                      })()}
+                      defaultLoopRange={{
+                        from: activeConflictRange.from,
+                        to: activeConflictRange.to,
+                      }}
                       highlightMeasures={activeConflictRange.measures}
                       highlightTone="conflict"
                       fromMeasure={Math.max(1, activeConflictRange.from - 1)}

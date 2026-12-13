@@ -45,6 +45,14 @@ export default function SiteFooter() {
           >
             Plugin on GitHub
           </a>
+          <a
+            href="/soundfonts/MS%20Basic_License.md"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="hover:text-secondary hover:underline"
+          >
+            SoundFont License
+          </a>
           <Link href="/signup" className="hover:text-secondary hover:underline">
             Create Account
           </Link>

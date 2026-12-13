@@ -1,4 +1,10 @@
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
+import {
+  effectivePartGain,
+  type BarLoopRange,
+  type PartMixConfig,
+} from "./audioMix";
+import { getSharedSoundFontBank } from "./sf3Parser";
 
 export type PlaybackEvent = {
   measureNumber: number;
@@ -6,6 +12,8 @@ export type PlaybackEvent = {
   durationSec: number;
   midi: number | null; // null = unpitched percussion
   velocity: number;
+  partIndex: number;
+  staffIndex: number;
 };
 
 export type PlaybackState = "idle" | "playing" | "paused";
@@ -17,19 +25,55 @@ function midiToFreq(midi: number): number {
   return 440 * Math.pow(2, (midi - 69) / 12);
 }
 
+export type ExtractedScoreAudio = {
+  events: PlaybackEvent[];
+  totalSec: number;
+  measureTimes: Map<number, number>;
+  measureEndTimes: Map<number, number>;
+  parts: Array<{ partId: string; name: string; staffNumbers: number[] }>;
+};
+
 /**
- * Extracts timed note events from a loaded OSMD sheet, optionally bounded to a measure range.
- * Handles tempo changes, multi-part polyphony, tied notes, and unpitched percussion.
+ * Extracts timed note events and part/staff metadata from a loaded OSMD sheet,
+ * optionally bounded to a measure range.
  */
 export function extractPlaybackEvents(
   osmd: OpenSheetMusicDisplay,
   fromMeasure?: number,
   toMeasure?: number,
-): { events: PlaybackEvent[]; totalSec: number; measureTimes: Map<number, number> } {
+): ExtractedScoreAudio {
   const sheet = osmd.Sheet;
   const measures = sheet?.SourceMeasures ?? [];
+  const instruments = sheet?.Instruments ?? [];
   const events: PlaybackEvent[] = [];
   const measureTimes = new Map<number, number>();
+  const measureEndTimes = new Map<number, number>();
+
+  // Build ordered part list and map each Instrument / Staff to its 0-based partIndex & 1-based staffIndex.
+  const parts: Array<{ partId: string; name: string; staffNumbers: number[] }> = [];
+  const instToPartIndex = new Map<unknown, number>();
+  const staffToIndices = new Map<unknown, { partIndex: number; staffIndex: number }>();
+
+  let runningStaff = 1;
+  instruments.forEach((inst, idx) => {
+    const partId =
+      (inst as unknown as { IdString?: string }).IdString || `P${idx + 1}`;
+    const name =
+      inst.Name || inst.NameLabel?.text || `Part ${idx + 1}`;
+    const staves = inst.Staves ?? [];
+    const staffNumbers: number[] = [];
+    instToPartIndex.set(inst, idx);
+    if (staves.length === 0) {
+      staffNumbers.push(runningStaff++);
+    } else {
+      for (const st of staves) {
+        const sNum = runningStaff++;
+        staffNumbers.push(sNum);
+        staffToIndices.set(st, { partIndex: idx, staffIndex: sNum });
+      }
+    }
+    parts.push({ partId, name, staffNumbers });
+  });
 
   const minM = fromMeasure ?? 1;
   const maxM = toMeasure ?? Number.MAX_SAFE_INTEGER;
@@ -51,12 +95,21 @@ export function extractPlaybackEvents(
 
     for (const container of sm.VerticalSourceStaffEntryContainers ?? []) {
       if (!container) continue;
-      const relWhole =
-        (container.Timestamp?.RealValue ?? 0);
-      const containerTimeSec = elapsedSec + Math.max(0, relWhole) * secPerWholeNote;
+      const relWhole = container.Timestamp?.RealValue ?? 0;
+      const containerTimeSec =
+        elapsedSec + Math.max(0, relWhole) * secPerWholeNote;
 
       for (const staffEntry of container.StaffEntries ?? []) {
         if (!staffEntry) continue;
+        const parentStaff = staffEntry.ParentStaff;
+        const mapped = parentStaff ? staffToIndices.get(parentStaff) : undefined;
+        const fallbackPartIdx =
+          parentStaff?.ParentInstrument !== undefined
+            ? instToPartIndex.get(parentStaff.ParentInstrument) ?? 0
+            : 0;
+        const partIndex = mapped?.partIndex ?? fallbackPartIdx;
+        const staffIndex = mapped?.staffIndex ?? partIndex + 1;
+
         for (const voiceEntry of staffEntry.VoiceEntries ?? []) {
           if (!voiceEntry) continue;
           for (const note of voiceEntry.Notes ?? []) {
@@ -73,24 +126,22 @@ export function extractPlaybackEvents(
             }
             const durationSec = Math.max(0.05, wholeLen * secPerWholeNote);
 
+            const instName = (
+              note.ParentStaffEntry?.ParentStaff?.ParentInstrument as
+                | { Name?: string }
+                | undefined
+            )?.Name?.toLowerCase();
+
             const isUnpitched =
               !note.Pitch ||
               Boolean(
-                (note.ParentStaffEntry?.ParentStaff?.ParentInstrument as
-                  | { MidiInstrumentId?: number; Name?: string }
-                  | undefined)?.Name
-                  ?.toLowerCase()
-                  .includes("drum") ||
-                  (note.ParentStaffEntry?.ParentStaff?.ParentInstrument as
-                    | { Name?: string }
-                    | undefined)?.Name
-                    ?.toLowerCase()
-                    .includes("percussion"),
+                instName?.includes("drum") || instName?.includes("percussion"),
               );
 
             const midi = isUnpitched
               ? null
-              : typeof note.halfTone === "number" && Number.isFinite(note.halfTone)
+              : typeof note.halfTone === "number" &&
+                  Number.isFinite(note.halfTone)
                 ? note.halfTone + 12
                 : null;
 
@@ -99,7 +150,9 @@ export function extractPlaybackEvents(
               timeSec: containerTimeSec,
               durationSec,
               midi,
-              velocity: 0.22,
+              velocity: 0.72,
+              partIndex,
+              staffIndex,
             });
           }
         }
@@ -108,20 +161,37 @@ export function extractPlaybackEvents(
 
     const measureDurWhole =
       sm.Duration?.RealValue ??
-      Math.max(0.25, (sm.AbsoluteTimestamp?.RealValue ?? measureStartReal) - measureStartReal || 1);
+      Math.max(
+        0.25,
+        (sm.AbsoluteTimestamp?.RealValue ?? measureStartReal) -
+          measureStartReal || 1,
+      );
     elapsedSec += measureDurWhole * secPerWholeNote;
+    measureEndTimes.set(mNum, elapsedSec);
   }
 
   events.sort((a, b) => a.timeSec - b.timeSec);
-  return { events, totalSec: elapsedSec, measureTimes };
+  return { events, totalSec: elapsedSec, measureTimes, measureEndTimes, parts };
 }
+
+type PartBus = {
+  gain: GainNode;
+  panner: StereoPannerNode | null;
+};
 
 export class ScorePlayer {
   private events: PlaybackEvent[] = [];
   private totalSec = 0;
   private measureTimes = new Map<number, number>();
+  private measureEndTimes = new Map<number, number>();
+  private partMix: PartMixConfig[] = [];
+  private masterVolume = 0.7;
+  private masterMuted = false;
+  private loopRange: BarLoopRange | null = null;
+
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
+  private partBuses = new Map<number, PartBus>();
   private activeNodes: AudioNode[] = [];
 
   private state: PlaybackState = "idle";
@@ -153,11 +223,31 @@ export class ScorePlayer {
     events: PlaybackEvent[];
     totalSec: number;
     measureTimes: Map<number, number>;
+    measureEndTimes?: Map<number, number>;
   }) {
     this.stop();
     this.events = data.events;
     this.totalSec = data.totalSec;
     this.measureTimes = data.measureTimes;
+    this.measureEndTimes = data.measureEndTimes ?? new Map();
+  }
+
+  setPartMix(
+    parts: PartMixConfig[],
+    master?: { volume?: number; muted?: boolean },
+  ) {
+    this.partMix = parts;
+    if (master?.volume !== undefined) {
+      this.masterVolume = Math.max(0, Math.min(1.5, master.volume * 0.7));
+    }
+    if (master?.muted !== undefined) {
+      this.masterMuted = master.muted;
+    }
+    this.applyLiveMixerGains();
+  }
+
+  setLoopRange(range: BarLoopRange | null) {
+    this.loopRange = range;
   }
 
   hasAudio(): boolean {
@@ -172,13 +262,14 @@ export class ScorePlayer {
           .webkitAudioContext;
       this.ctx = new AudioCtx();
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -14;
-      comp.ratio.value = 6;
+      comp.threshold.value = -12;
+      comp.ratio.value = 5;
       const gain = this.ctx.createGain();
-      gain.gain.value = 0.55;
+      gain.gain.value = this.masterMuted ? 0 : this.masterVolume;
       gain.connect(comp);
       comp.connect(this.ctx.destination);
       this.masterGain = gain;
+      this.partBuses.clear();
     }
     if (this.ctx.state === "suspended") {
       void this.ctx.resume();
@@ -186,10 +277,56 @@ export class ScorePlayer {
     return this.ctx;
   }
 
+  private getPartBus(partIndex: number): GainNode {
+    const ctx = this.ensureContext();
+    const existing = this.partBuses.get(partIndex);
+    if (existing) return existing.gain;
+
+    const gain = ctx.createGain();
+    let panner: StereoPannerNode | null = null;
+    if (typeof ctx.createStereoPanner === "function") {
+      panner = ctx.createStereoPanner();
+      gain.connect(panner);
+      panner.connect(this.masterGain!);
+    } else {
+      gain.connect(this.masterGain!);
+    }
+    this.partBuses.set(partIndex, { gain, panner });
+    this.applyLiveMixerGains();
+    return gain;
+  }
+
+  private applyLiveMixerGains() {
+    if (!this.ctx || !this.masterGain) return;
+    const now = this.ctx.currentTime;
+    this.masterGain.gain.setTargetAtTime(
+      this.masterMuted ? 0 : this.masterVolume,
+      now,
+      0.015,
+    );
+
+    const anySolo = this.partMix.some((p) => p.solo);
+    for (const [partIdx, bus] of this.partBuses.entries()) {
+      const cfg = this.partMix[partIdx];
+      const targetGain = cfg ? effectivePartGain(cfg, anySolo) : 1;
+      bus.gain.gain.setTargetAtTime(targetGain, now, 0.015);
+      if (bus.panner && cfg) {
+        bus.panner.pan.setTargetAtTime(
+          Math.max(-1, Math.min(1, cfg.pan)),
+          now,
+          0.015,
+        );
+      }
+    }
+  }
+
   private silenceActiveNodes() {
     for (const node of this.activeNodes) {
       try {
-        if ("stop" in node && typeof (node as OscillatorNode).stop === "function") {
+        if (
+          "stop" in node &&
+          typeof (node as OscillatorNode).stop === "function"
+        ) {
           (node as OscillatorNode).stop();
         }
         node.disconnect();
@@ -204,9 +341,75 @@ export class ScorePlayer {
     if (!this.ctx || !this.masterGain) return;
     const ctx = this.ctx;
     const start = Math.max(ctx.currentTime, whenCtxSec);
+    const partBus = this.getPartBus(ev.partIndex);
+    const cfg = this.partMix[ev.partIndex];
+    const bank = cfg?.bank ?? (ev.midi === null ? 128 : 0);
+    const program = cfg?.program ?? 0;
+    const midiNote = ev.midi ?? 38; // GM acoustic snare fallback for unpitched percussion
+    const velocity127 = Math.max(20, Math.min(127, Math.round(ev.velocity * 127)));
 
+    // 1. Try real MuseScore MS Basic.sf3 SoundFont sample playback first
+    const sfMatches = getSharedSoundFontBank().resolveForPlayback(
+      ctx,
+      bank,
+      program,
+      midiNote,
+      velocity127,
+    );
+
+    if (sfMatches && sfMatches.length > 0) {
+      const dur = Math.min(ev.durationSec, 8);
+      for (const { buffer, zone, sample } of sfMatches) {
+        const src = ctx.createBufferSource();
+        src.buffer = buffer;
+
+        const semitones =
+          midiNote -
+          zone.rootKey +
+          zone.coarseTune +
+          zone.fineTune / 100;
+        src.playbackRate.setValueAtTime(Math.pow(2, semitones / 12), start);
+
+        const shouldLoop =
+          (zone.sampleModes === 1 || zone.sampleModes === 3) &&
+          sample.loopEnd > sample.loopStart &&
+          sample.sampleRate > 0;
+        if (shouldLoop) {
+          src.loop = true;
+          src.loopStart = sample.loopStart / sample.sampleRate;
+          src.loopEnd = Math.min(
+            buffer.duration,
+            sample.loopEnd / sample.sampleRate,
+          );
+        }
+
+        const env = ctx.createGain();
+        const attenGain = Math.pow(10, -zone.attenuationCb / 200);
+        const peakGain = Math.min(0.85, 0.45 * ev.velocity * attenGain);
+        const release = Math.min(zone.releaseSec, 0.45);
+        const stopAt = start + dur + release;
+
+        env.gain.setValueAtTime(0.0005, start);
+        env.gain.linearRampToValueAtTime(peakGain, start + 0.012);
+        env.gain.setValueAtTime(peakGain * 0.9, start + Math.max(0.02, dur));
+        env.gain.exponentialRampToValueAtTime(0.0005, stopAt);
+
+        src.connect(env);
+        env.connect(partBus);
+        src.start(start);
+        src.stop(stopAt + 0.02);
+
+        this.activeNodes.push(src, env);
+        src.onended = () => {
+          src.disconnect();
+          env.disconnect();
+        };
+      }
+      return;
+    }
+
+    // 2. Seamless timbre-matched Web Audio synth fallback (while SF3 samples stream or if codec unsupported)
     if (ev.midi === null) {
-      // Short percussive tick for unpitched percussion
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
       osc.type = "triangle";
@@ -216,7 +419,7 @@ export class ScorePlayer {
       env.gain.linearRampToValueAtTime(0.28, start + 0.004);
       env.gain.exponentialRampToValueAtTime(0.0008, start + 0.06);
       osc.connect(env);
-      env.connect(this.masterGain);
+      env.connect(partBus);
       osc.start(start);
       osc.stop(start + 0.07);
       this.activeNodes.push(osc, env);
@@ -234,25 +437,29 @@ export class ScorePlayer {
     const env = ctx.createGain();
     const harmGain = ctx.createGain();
 
-    osc.type = "triangle";
+    // Shape waveform subtly by GM family (choir/strings softer sine/triangle, brass brighter sawtooth)
+    const isBrass = program >= 56 && program <= 63;
+    const isChoir = program >= 52 && program <= 55;
+    osc.type = isBrass ? "sawtooth" : isChoir ? "sine" : "triangle";
     osc.frequency.setValueAtTime(freq, start);
     harmonic.type = "sine";
     harmonic.frequency.setValueAtTime(freq * 2, start);
-    harmGain.gain.setValueAtTime(0.18, start);
+    harmGain.gain.setValueAtTime(isChoir ? 0.22 : isBrass ? 0.14 : 0.18, start);
 
-    const attack = Math.min(0.015, dur * 0.2);
+    const attack = isChoir ? Math.min(0.06, dur * 0.25) : Math.min(0.015, dur * 0.2);
     const release = Math.min(0.08, dur * 0.35);
     const sustainEnd = Math.max(start + attack + 0.01, start + dur - release);
+    const level = 0.24 * ev.velocity;
 
     env.gain.setValueAtTime(0.0008, start);
-    env.gain.linearRampToValueAtTime(ev.velocity, start + attack);
-    env.gain.setValueAtTime(ev.velocity * 0.85, sustainEnd);
+    env.gain.linearRampToValueAtTime(level, start + attack);
+    env.gain.setValueAtTime(level * 0.85, sustainEnd);
     env.gain.exponentialRampToValueAtTime(0.0008, start + dur);
 
     osc.connect(env);
     harmonic.connect(harmGain);
     harmGain.connect(env);
-    env.connect(this.masterGain);
+    env.connect(partBus);
 
     osc.start(start);
     harmonic.start(start);
@@ -268,6 +475,16 @@ export class ScorePlayer {
     };
   }
 
+  private getLoopBoundsSec(): { startSec: number; endSec: number } | null {
+    if (!this.loopRange) return null;
+    const startSec = this.measureTimes.get(this.loopRange.from);
+    const endSec = this.measureEndTimes.get(this.loopRange.to);
+    if (startSec === undefined || endSec === undefined || endSec <= startSec) {
+      return null;
+    }
+    return { startSec, endSec };
+  }
+
   private currentMeasureAt(sec: number): number | null {
     let active: number | null = null;
     for (const [m, t] of this.measureTimes.entries()) {
@@ -277,14 +494,28 @@ export class ScorePlayer {
     return active;
   }
 
+  private seekIndexToOffset(sec: number) {
+    this.nextEventIdx = 0;
+    while (
+      this.nextEventIdx < this.events.length &&
+      this.events[this.nextEventIdx].timeSec < sec - 0.01
+    ) {
+      this.nextEventIdx += 1;
+    }
+  }
+
   private pump() {
     if (this.state !== "playing" || !this.ctx) return;
-    const nowOffset = this.ctx.currentTime - this.startedAtCtxSec + this.offsetSec;
+    const nowOffset =
+      this.ctx.currentTime - this.startedAtCtxSec + this.offsetSec;
     const lookaheadSec = 0.25;
+    const loop = this.getLoopBoundsSec();
+    const effectiveEnd = loop ? loop.endSec : this.totalSec;
 
     while (
       this.nextEventIdx < this.events.length &&
-      this.events[this.nextEventIdx].timeSec <= nowOffset + lookaheadSec
+      this.events[this.nextEventIdx].timeSec <=
+        Math.min(nowOffset + lookaheadSec, effectiveEnd - 0.005)
     ) {
       const ev = this.events[this.nextEventIdx];
       const whenCtx = this.startedAtCtxSec + (ev.timeSec - this.offsetSec);
@@ -292,7 +523,20 @@ export class ScorePlayer {
       this.nextEventIdx += 1;
     }
 
-    if (nowOffset >= this.totalSec + 0.1) {
+    if (loop && nowOffset >= loop.endSec - 0.02) {
+      // Seamless wrap back to loop start measure
+      this.offsetSec = loop.startSec;
+      this.startedAtCtxSec = this.ctx.currentTime;
+      this.seekIndexToOffset(loop.startSec);
+      this.onUpdate({
+        state: "playing",
+        currentMeasure: this.currentMeasureAt(loop.startSec),
+        progress: this.totalSec > 0 ? Math.min(1, loop.startSec / this.totalSec) : 0,
+      });
+      return;
+    }
+
+    if (!loop && nowOffset >= this.totalSec + 0.1) {
       this.stop();
       this.onEnded?.();
       return;
@@ -307,6 +551,25 @@ export class ScorePlayer {
 
   private readonly pauseSelf = () => this.pause();
 
+  private preloadVisibleSoundFontSamples(ctx: AudioContext) {
+    const bank = getSharedSoundFontBank();
+    const seen = new Set<string>();
+    const reqs: Array<{ bank: number; program: number; midi: number }> = [];
+    for (const ev of this.events) {
+      const cfg = this.partMix[ev.partIndex];
+      const b = cfg?.bank ?? (ev.midi === null ? 128 : 0);
+      const p = cfg?.program ?? 0;
+      const m = ev.midi ?? 38;
+      const key = `${b}:${p}:${m}`;
+      if (!seen.has(key)) {
+        seen.add(key);
+        reqs.push({ bank: b, program: p, midi: m });
+      }
+      if (reqs.length >= 64) break;
+    }
+    void bank.preloadNotes(ctx, reqs);
+  }
+
   play() {
     if (!this.hasAudio()) return;
     if (pauseActivePlayer && pauseActivePlayer !== this.pauseSelf) {
@@ -315,16 +578,17 @@ export class ScorePlayer {
     pauseActivePlayer = this.pauseSelf;
 
     const ctx = this.ensureContext();
+    this.preloadVisibleSoundFontSamples(ctx);
+
+    const loop = this.getLoopBoundsSec();
+    if (loop && (this.offsetSec < loop.startSec || this.offsetSec >= loop.endSec)) {
+      this.offsetSec = loop.startSec;
+    }
+
     this.startedAtCtxSec = ctx.currentTime;
     this.state = "playing";
-
-    this.nextEventIdx = 0;
-    while (
-      this.nextEventIdx < this.events.length &&
-      this.events[this.nextEventIdx].timeSec < this.offsetSec - 0.01
-    ) {
-      this.nextEventIdx += 1;
-    }
+    this.seekIndexToOffset(this.offsetSec);
+    this.applyLiveMixerGains();
 
     this.pump();
     if (this.tickTimer) clearInterval(this.tickTimer);
@@ -389,6 +653,7 @@ export class ScorePlayer {
 
   dispose() {
     this.stop();
+    this.partBuses.clear();
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;

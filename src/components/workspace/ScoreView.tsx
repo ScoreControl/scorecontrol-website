@@ -91,7 +91,7 @@ export default function ScoreView({
   const [baseCommit, setBaseCommit] = useState<CommitDetail | null>(null);
   const [diffError, setDiffError] = useState("");
   const [diffDisplay, setDiffDisplay] = useState<"split" | "list" | "text">("split");
-  const [diffSide, setDiffSide] = useState<"before" | "after">("after");
+  const [diffSide, setDiffSide] = useState<"before" | "after" | "side-by-side">("after");
   const [measureCounts, setMeasureCounts] = useState<{
     before?: number;
     after?: number;
@@ -343,12 +343,26 @@ export default function ScoreView({
     null;
   const nativeFile =
     commit.files.find((f) => f.format === "MSCZ" || f.format === "MSCX") ?? null;
+  const audioSettingsFile =
+    commit.files.find(
+      (f) => f.path === "audiosettings.json" || f.path.endsWith("/audiosettings.json"),
+    ) ?? null;
   const baseMusicXmlFile =
     baseCommit?.files.find(
       (f) => f.role === "primary" && (f.format === "MUSICXML" || f.format === "MXL"),
     ) ??
     baseCommit?.files.find((f) => f.format === "MUSICXML" || f.format === "MXL") ??
     null;
+  const baseAudioSettingsFile =
+    baseCommit?.files.find(
+      (f) => f.path === "audiosettings.json" || f.path.endsWith("/audiosettings.json"),
+    ) ?? null;
+  const audioSettingsUrl = audioSettingsFile
+    ? `/api/projects/${projectId}/blobs/${audioSettingsFile.sha256}`
+    : null;
+  const baseAudioSettingsUrl = baseAudioSettingsFile
+    ? `/api/projects/${projectId}/blobs/${baseAudioSettingsFile.sha256}`
+    : null;
   const canVisualDiff = Boolean(baseMusicXmlFile && musicXmlFile);
   const selectableCompareCommits = historyChoices.filter(
     (c) => c.hash !== commitHash,
@@ -702,54 +716,145 @@ export default function ScoreView({
                           >
                             This version
                           </button>
+                          <button
+                            type="button"
+                            onClick={() => setDiffSide("side-by-side")}
+                            className={`rounded-md px-3 py-1.5 font-semibold transition ${
+                              diffSide === "side-by-side"
+                                ? "bg-white text-secondary shadow-sm ring-1 ring-secondary/30"
+                                : "text-[var(--ink-2)] hover:text-[var(--ink)]"
+                            }`}
+                          >
+                            Side-by-side
+                          </button>
                         </div>
                         <span className="text-[11px] text-[var(--ink-3)]">
                           {diffSide === "before"
                             ? `Viewing ${viewMode === "compare" ? "compared" : "previous"} version (removed & edited markings in red)`
-                            : "Viewing this version (added & edited markings in green)"}
+                            : diffSide === "side-by-side"
+                              ? "Comparing previous (red) and this version (green) side-by-side"
+                              : "Viewing this version (added & edited markings in green)"}
                         </span>
                       </div>
-                      <ScoreSheetViewer
-                        projectId={projectId}
-                        sha256={
-                          diffSide === "before"
-                            ? baseMusicXmlFile.sha256
-                            : musicXmlFile.sha256
-                        }
-                        path={
-                          diffSide === "before"
-                            ? baseMusicXmlFile.path
-                            : musicXmlFile.path
-                        }
-                        highlightMeasures={changedMeasureSet}
-                        highlightTone={diffSide === "before" ? "removed" : "added"}
-                        diffChanges={diffData.score.changes}
-                        diffSide={diffSide}
-                        peerMeasureCount={
-                          diffSide === "before"
-                            ? measureCounts.after
-                            : measureCounts.before
-                        }
-                        onMeasuresLoaded={(count) =>
-                          setMeasureCounts((prev) =>
-                            prev[diffSide] === count
-                              ? prev
-                              : { ...prev, [diffSide]: count },
-                          )
-                        }
-                        fromMeasure={
-                          activeRange?.from !== null && activeRange?.from !== undefined
-                            ? Math.max(1, activeRange.from - 1)
-                            : undefined
-                        }
-                        toMeasure={
-                          activeRange?.to !== null && activeRange?.to !== undefined
-                            ? activeRange.to + 1
-                            : undefined
-                        }
-                        selectedMeasure={selectedMeasure}
-                        onSelectMeasure={setSelectedMeasure}
-                      />
+                      {diffSide === "side-by-side" ? (
+                        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+                          <div className="space-y-1.5">
+                            <div className="text-xs font-semibold text-[var(--del)]">
+                              {baseSideLabel}
+                            </div>
+                            <ScoreSheetViewer
+                              projectId={projectId}
+                              sha256={baseMusicXmlFile.sha256}
+                              path={baseMusicXmlFile.path}
+                              audioSettingsUrl={baseAudioSettingsUrl}
+                              highlightMeasures={changedMeasureSet}
+                              highlightTone="removed"
+                              diffChanges={diffData.score.changes}
+                              diffSide="before"
+                              peerMeasureCount={measureCounts.after}
+                              onMeasuresLoaded={(count) =>
+                                setMeasureCounts((prev) =>
+                                  prev.before === count ? prev : { ...prev, before: count },
+                                )
+                              }
+                              fromMeasure={
+                                activeRange?.from !== null && activeRange?.from !== undefined
+                                  ? Math.max(1, activeRange.from - 1)
+                                  : undefined
+                              }
+                              toMeasure={
+                                activeRange?.to !== null && activeRange?.to !== undefined
+                                  ? activeRange.to + 1
+                                  : undefined
+                              }
+                              compact
+                              selectedMeasure={selectedMeasure}
+                              onSelectMeasure={setSelectedMeasure}
+                            />
+                          </div>
+                          <div className="space-y-1.5">
+                            <div className="text-xs font-semibold text-[var(--add)]">
+                              This version
+                            </div>
+                            <ScoreSheetViewer
+                              projectId={projectId}
+                              sha256={musicXmlFile.sha256}
+                              path={musicXmlFile.path}
+                              audioSettingsUrl={audioSettingsUrl}
+                              highlightMeasures={changedMeasureSet}
+                              highlightTone="added"
+                              diffChanges={diffData.score.changes}
+                              diffSide="after"
+                              peerMeasureCount={measureCounts.before}
+                              onMeasuresLoaded={(count) =>
+                                setMeasureCounts((prev) =>
+                                  prev.after === count ? prev : { ...prev, after: count },
+                                )
+                              }
+                              fromMeasure={
+                                activeRange?.from !== null && activeRange?.from !== undefined
+                                  ? Math.max(1, activeRange.from - 1)
+                                  : undefined
+                              }
+                              toMeasure={
+                                activeRange?.to !== null && activeRange?.to !== undefined
+                                  ? activeRange.to + 1
+                                  : undefined
+                              }
+                              compact
+                              selectedMeasure={selectedMeasure}
+                              onSelectMeasure={setSelectedMeasure}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <ScoreSheetViewer
+                          projectId={projectId}
+                          sha256={
+                            diffSide === "before"
+                              ? baseMusicXmlFile.sha256
+                              : musicXmlFile.sha256
+                          }
+                          path={
+                            diffSide === "before"
+                              ? baseMusicXmlFile.path
+                              : musicXmlFile.path
+                          }
+                          audioSettingsUrl={
+                            diffSide === "before"
+                              ? baseAudioSettingsUrl
+                              : audioSettingsUrl
+                          }
+                          highlightMeasures={changedMeasureSet}
+                          highlightTone={diffSide === "before" ? "removed" : "added"}
+                          diffChanges={diffData.score.changes}
+                          diffSide={diffSide}
+                          peerMeasureCount={
+                            diffSide === "before"
+                              ? measureCounts.after
+                              : measureCounts.before
+                          }
+                          onMeasuresLoaded={(count) =>
+                            setMeasureCounts((prev) =>
+                              prev[diffSide] === count
+                                ? prev
+                                : { ...prev, [diffSide]: count },
+                            )
+                          }
+                          fromMeasure={
+                            activeRange?.from !== null && activeRange?.from !== undefined
+                              ? Math.max(1, activeRange.from - 1)
+                              : undefined
+                          }
+                          toMeasure={
+                            activeRange?.to !== null && activeRange?.to !== undefined
+                              ? activeRange.to + 1
+                              : undefined
+                          }
+                          selectedMeasure={selectedMeasure}
+                          onSelectMeasure={setSelectedMeasure}
+                        />
+                      )}
                     </div>
                   </div>
                 ) : changedRanges.length === 0 ? (
@@ -835,6 +940,7 @@ export default function ScoreView({
                 projectId={projectId}
                 sha256={musicXmlFile.sha256}
                 path={musicXmlFile.path}
+                audioSettingsUrl={audioSettingsUrl}
                 selectedMeasure={selectedMeasure}
                 onSelectMeasure={setSelectedMeasure}
               />

@@ -8,6 +8,15 @@ import {
   ScorePlayer,
   type PlaybackState,
 } from "@/lib/ui/scoreAudio";
+import {
+  buildPartMixConfigs,
+  computeChangedBarsLoopRange,
+  parseAudioSettingsJson,
+  parseMusicXmlPartAudio,
+  type BarLoopRange,
+  type PartMixConfig,
+} from "@/lib/ui/audioMix";
+import { MS_BASIC_LICENSE_URL } from "@/lib/ui/sf3Parser";
 import { isPlaceholderTitle, resolveSheetTitle } from "@/lib/ui/musicxmlTitle";
 import {
   applyGranularDiffColoring,
@@ -227,6 +236,9 @@ export default function ScoreSheetViewer({
   path,
   blobUrl,
   musicXml,
+  audioSettingsUrl,
+  defaultSoloStaves,
+  defaultLoopRange,
   highlightMeasures,
   highlightTone = "changed",
   diffChanges,
@@ -247,6 +259,12 @@ export default function ScoreSheetViewer({
   blobUrl?: string;
   /** Optional inline MusicXML string (e.g. interactive homepage demo). */
   musicXml?: string;
+  /** Optional URL to the commit's `audiosettings.json` for MuseScore SoundFont/mixer playback. */
+  audioSettingsUrl?: string | null;
+  /** Optional 1-based staff numbers to solo initially (e.g. conflicting staff during merge resolution). */
+  defaultSoloStaves?: number[];
+  /** Optional initial bar-range loop (e.g. conflicting bar during merge resolution). */
+  defaultLoopRange?: BarLoopRange | null;
   highlightMeasures?: Set<number>;
   highlightTone?: HighlightTone;
   diffChanges?: ScoreChange[];
@@ -284,6 +302,11 @@ export default function ScoreSheetViewer({
   const [playState, setPlayState] = useState<PlaybackState>("idle");
   const [playingMeasure, setPlayingMeasure] = useState<number | null>(null);
   const [playProgress, setPlayProgress] = useState(0);
+  const [partMix, setPartMix] = useState<PartMixConfig[]>([]);
+  const [mixerOpen, setMixerOpen] = useState(false);
+  const [loopEnabled, setLoopEnabled] = useState(Boolean(defaultLoopRange));
+  const [loopFrom, setLoopFrom] = useState<number>(defaultLoopRange?.from ?? 1);
+  const [loopTo, setLoopTo] = useState<number>(defaultLoopRange?.to ?? 1);
 
   useEffect(() => {
     const el = viewerWrapRef.current;
@@ -527,12 +550,9 @@ export default function ScoreSheetViewer({
         osmdRef.current = instance;
         const sheet = instance.Sheet;
 
-        // MuseScore 4 often exports `<work-title>Untitled score</work-title>` while
-        // storing the visual Title frame in `<credit><credit-type>title</credit-type>`.
-        // OSMD ignores `<credit-type>title</credit-type>` whenever `<work-title>` is
-        // non-empty, so patch `sheet.TitleString` before rendering.
-        if (sheet && isPlaceholderTitle(sheet.TitleString)) {
-          let xmlText: string | null = null;
+        // Extract XML text once for both title resolution and <midi-instrument> audio defaults.
+        let xmlText: string | null = musicXml ?? null;
+        if (xmlText === null) {
           try {
             const headBytes = new Uint8Array(await blob.slice(0, 4).arrayBuffer());
             const isZip =
@@ -545,6 +565,13 @@ export default function ScoreSheetViewer({
           } catch {
             xmlText = null;
           }
+        }
+
+        // MuseScore 4 often exports `<work-title>Untitled score</work-title>` while
+        // storing the visual Title frame in `<credit><credit-type>title</credit-type>`.
+        // OSMD ignores `<credit-type>title</credit-type>` whenever `<work-title>` is
+        // non-empty, so patch `sheet.TitleString` before rendering.
+        if (sheet && isPlaceholderTitle(sheet.TitleString)) {
           const resolvedTitle = resolveSheetTitle(
             sheet.TitleString,
             xmlText,
@@ -574,7 +601,35 @@ export default function ScoreSheetViewer({
           isExternallyBounded ? fromMeasure : undefined,
           isExternallyBounded ? toMeasure : undefined,
         );
+
+        let parsedAudioSettings = null;
+        if (audioSettingsUrl) {
+          try {
+            const audioRes = await fetch(audioSettingsUrl, {
+              credentials: "same-origin",
+            });
+            if (audioRes.ok) {
+              parsedAudioSettings = parseAudioSettingsJson(await audioRes.json());
+            }
+          } catch {
+            parsedAudioSettings = null;
+          }
+        }
+        if (cancelled) return;
+
+        const xmlAudio = xmlText ? parseMusicXmlPartAudio(xmlText) : [];
+        const initialMix = buildPartMixConfigs({
+          parts: extracted.parts,
+          xmlAudio,
+          audioSettings: parsedAudioSettings,
+        });
+
         playerRef.current?.load(extracted);
+        playerRef.current?.setPartMix(initialMix, {
+          volume: parsedAudioSettings?.masterVolume,
+          muted: parsedAudioSettings?.masterMuted,
+        });
+        setPartMix(initialMix);
         setHasAudio(extracted.events.length > 0);
         setSheetVersion((v) => v + 1);
       } catch (err) {
@@ -601,7 +656,87 @@ export default function ScoreSheetViewer({
         }
       }
     };
-  }, [projectId, sha256, blobUrl, musicXml, path, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
+  }, [projectId, sha256, blobUrl, musicXml, audioSettingsUrl, path, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
+
+  const defaultSoloKey = defaultSoloStaves?.join(",") ?? "";
+  // Keep player's live mixer gains in sync whenever the user toggles Solo/Mute/Volume or conflict soloing changes.
+  const effectivePartMix = useMemo(() => {
+    if (!defaultSoloKey) return partMix;
+    const soloSet = new Set(
+      defaultSoloKey
+        .split(",")
+        .map((n) => Number.parseInt(n, 10))
+        .filter((n) => Number.isFinite(n)),
+    );
+    return partMix.map((p) => ({
+      ...p,
+      solo: p.solo || p.staffNumbers.some((s) => soloSet.has(s)),
+    }));
+  }, [partMix, defaultSoloKey]);
+
+  useEffect(() => {
+    if (effectivePartMix.length > 0) {
+      playerRef.current?.setPartMix(effectivePartMix);
+    }
+  }, [effectivePartMix]);
+
+  const changedLoopRange = useMemo(
+    () => computeChangedBarsLoopRange(highlightSet),
+    [highlightSet],
+  );
+
+  useEffect(() => {
+    if (!loopEnabled) {
+      playerRef.current?.setLoopRange(null);
+      return;
+    }
+    const maxM = totalMeasures > 0 ? totalMeasures : Math.max(loopFrom, loopTo);
+    const from = Math.max(1, Math.min(maxM, loopFrom));
+    const to = Math.max(from, Math.min(maxM, loopTo));
+    playerRef.current?.setLoopRange({ from, to });
+  }, [loopEnabled, loopFrom, loopTo, totalMeasures]);
+
+  const togglePartSolo = (partIndex: number) => {
+    setPartMix((prev) =>
+      prev.map((p) =>
+        p.partIndex === partIndex
+          ? { ...p, solo: !p.solo, muted: !p.solo ? false : p.muted }
+          : p,
+      ),
+    );
+  };
+
+  const togglePartMute = (partIndex: number) => {
+    setPartMix((prev) =>
+      prev.map((p) =>
+        p.partIndex === partIndex
+          ? { ...p, muted: !p.muted, solo: !p.muted ? false : p.solo }
+          : p,
+      ),
+    );
+  };
+
+  const setPartVolume = (partIndex: number, volume: number) => {
+    setPartMix((prev) =>
+      prev.map((p) => (p.partIndex === partIndex ? { ...p, volume } : p)),
+    );
+  };
+
+  const handleToggleLoop = () => {
+    if (loopEnabled) {
+      setLoopEnabled(false);
+      return;
+    }
+    const preset =
+      defaultLoopRange ??
+      changedLoopRange ??
+      (effectiveFrom && effectiveTo
+        ? { from: effectiveFrom, to: effectiveTo }
+        : { from: 1, to: Math.max(1, totalMeasures) });
+    setLoopFrom(preset.from);
+    setLoopTo(preset.to);
+    setLoopEnabled(true);
+  };
 
   // Effect 2: Render/swap the active page (instant if prerendered!) and prerender upcoming pages in the background.
   useEffect(() => {
@@ -926,6 +1061,43 @@ export default function ScoreSheetViewer({
                   Bar {playingMeasure}
                 </span>
               )}
+              <button
+                type="button"
+                onClick={handleToggleLoop}
+                aria-pressed={loopEnabled}
+                title={
+                  changedLoopRange
+                    ? `Loop changed bars (${changedLoopRange.from}–${changedLoopRange.to})`
+                    : "Loop a bar range"
+                }
+                className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                  loopEnabled
+                    ? "bg-[var(--accent-soft)] font-semibold text-secondary ring-1 ring-secondary/30"
+                    : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-primary"
+                }`}
+              >
+                ↻ {loopEnabled ? `${loopFrom}–${loopTo}` : changedLoopRange ? "Loop diff" : "Loop"}
+              </button>
+              {effectivePartMix.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setMixerOpen((v) => !v)}
+                  aria-expanded={mixerOpen}
+                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                    mixerOpen ||
+                    effectivePartMix.some((p) => p.solo || p.muted)
+                      ? "bg-[var(--accent-soft)] font-semibold text-secondary ring-1 ring-secondary/30"
+                      : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-primary"
+                  }`}
+                >
+                  Mixer
+                  {effectivePartMix.some((p) => p.solo)
+                    ? ` (S:${effectivePartMix.filter((p) => p.solo).length})`
+                    : effectivePartMix.some((p) => p.muted)
+                      ? ` (M:${effectivePartMix.filter((p) => p.muted).length})`
+                      : ""}
+                </button>
+              )}
             </div>
           )}
           <div className="flex items-center gap-1.5">
@@ -949,6 +1121,140 @@ export default function ScoreSheetViewer({
           </div>
         </div>
       </div>
+      {loopEnabled && hasAudio && !rendering && (
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-2)] bg-[var(--accent-soft)]/40 px-4 py-1.5 text-[11px] text-[var(--ink-2)]">
+          <div className="flex flex-wrap items-center gap-2 font-mono">
+            <span className="font-semibold text-secondary">Loop bars:</span>
+            <label className="inline-flex items-center gap-1">
+              <span>From</span>
+              <input
+                type="number"
+                min={1}
+                max={Math.max(1, totalMeasures)}
+                value={loopFrom}
+                onChange={(e) => {
+                  const n = Math.max(1, Number.parseInt(e.target.value, 10) || 1);
+                  setLoopFrom(n);
+                  if (n > loopTo) setLoopTo(n);
+                }}
+                className="w-14 rounded border border-[var(--line)] bg-white px-1.5 py-0.5 text-center text-[11px] text-[var(--ink)]"
+              />
+            </label>
+            <label className="inline-flex items-center gap-1">
+              <span>to</span>
+              <input
+                type="number"
+                min={loopFrom}
+                max={Math.max(1, totalMeasures)}
+                value={loopTo}
+                onChange={(e) => {
+                  const n = Math.max(
+                    loopFrom,
+                    Number.parseInt(e.target.value, 10) || loopFrom,
+                  );
+                  setLoopTo(n);
+                }}
+                className="w-14 rounded border border-[var(--line)] bg-white px-1.5 py-0.5 text-center text-[11px] text-[var(--ink)]"
+              />
+            </label>
+            {changedLoopRange && (
+              <button
+                type="button"
+                onClick={() => {
+                  setLoopFrom(changedLoopRange.from);
+                  setLoopTo(changedLoopRange.to);
+                }}
+                className="rounded border border-[var(--line)] bg-white px-2 py-0.5 text-[11px] text-secondary hover:border-primary"
+              >
+                Changed bars ({changedLoopRange.from}–{changedLoopRange.to})
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setLoopEnabled(false)}
+            className="text-[11px] text-[var(--ink-3)] hover:text-[var(--ink)]"
+          >
+            Disable loop
+          </button>
+        </div>
+      )}
+      {mixerOpen && effectivePartMix.length > 0 && !rendering && (
+        <div className="border-b border-[var(--line-2)] bg-[var(--surface-2)]/55 px-4 py-2.5 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-2)]">
+              Part Mixer (Solo / Mute / Volume)
+            </span>
+            <a
+              href={MS_BASIC_LICENSE_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[11px] text-[var(--ink-3)] hover:text-secondary hover:underline"
+            >
+              Audio: MS Basic SoundFont (MIT License)
+            </a>
+          </div>
+          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {effectivePartMix.map((part) => (
+              <div
+                key={`${part.partId}-${part.partIndex}`}
+                className="flex items-center justify-between gap-2 rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5"
+              >
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-semibold text-[var(--ink)]">
+                    {part.name}
+                  </div>
+                  <div className="truncate text-[10px] text-[var(--ink-3)]">
+                    {part.presetLabel}
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => togglePartSolo(part.partIndex)}
+                    aria-pressed={part.solo}
+                    aria-label={`Solo ${part.name}`}
+                    className={`h-6 w-6 rounded text-[11px] font-bold transition ${
+                      part.solo
+                        ? "bg-[var(--conf)] text-white"
+                        : "border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)] hover:border-secondary"
+                    }`}
+                  >
+                    S
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => togglePartMute(part.partIndex)}
+                    aria-pressed={part.muted}
+                    aria-label={`Mute ${part.name}`}
+                    className={`h-6 w-6 rounded text-[11px] font-bold transition ${
+                      part.muted
+                        ? "bg-[var(--del)] text-white"
+                        : "border border-[var(--line)] bg-[var(--surface-2)] text-[var(--ink-2)] hover:border-secondary"
+                    }`}
+                  >
+                    M
+                  </button>
+                  <input
+                    type="range"
+                    min={0}
+                    max={150}
+                    value={Math.round(part.volume * 100)}
+                    onChange={(e) =>
+                      setPartVolume(
+                        part.partIndex,
+                        Number.parseInt(e.target.value, 10) / 100,
+                      )
+                    }
+                    aria-label={`${part.name} volume`}
+                    className="w-16 accent-secondary"
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {showPagination && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line-2)] bg-white px-4 py-1.5 font-mono text-[11px] text-[var(--ink-2)]">
           <div className="flex items-center gap-1.5">
