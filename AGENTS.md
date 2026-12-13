@@ -108,6 +108,11 @@ Known risks and traps. Update or remove an item when it's resolved.
 
 Newest first.
 
+- **2026-12-13, `main`:** Implemented Weeks 1–4 collaboration-sharing features: no-login review links and interactive homepage diff-and-merge demo.
+    - Added `ReviewLink` Prisma model + RLS migration (`prisma/migrations/20261213000000_review_links`), `src/lib/review/service.ts`, authenticated manage routes (`/api/projects/[id]/review-links`, `/api/projects/[id]/review-links/[linkId]` with `review_link_created`), and strictly-scoped public routes (`/api/review/[token]` with `review_link_opened`, `/api/review/[token]/blobs/[sha256]`).
+    - Added `ShareReviewLinkModal` wired into `ProjectWorkspace.tsx`, public `/review/[token]` page (`src/app/review/[token]/page.tsx`, `PublicReviewClient.tsx`) with score playback, inline diff viewing, and signup prompt only on Comment/Save actions, and extended `ScoreSheetViewer.tsx` to accept `blobUrl` and inline `musicXml`.
+    - Added interactive no-login SATB a cappella diff-and-merge demo (`src/lib/demo/acappellaDemo.ts`, `src/components/home/InteractiveMergeDemo.tsx`) on `/` with real OSMD engraving, playback, auto-merged Bars 2 & 4, and playable Bar 3 conflict resolution.
+    - Added capability tests (`tests/api/review-links.test.ts`, `tests/ui/acappella-demo.test.ts`).
 - **2026-12-13, `main`:** Set up semantic-versioned (`major.minor.patch`) GitHub Releases for the MuseScore plugin and updated the website's direct download proxy.
     - Added `.github/workflows/release.yml` in `musescore-plugin` to validate `vMAJOR.MINOR.PATCH` tags against `ScoreControlPlugin.qml`'s `version` field, generate `SHA256SUMS.txt`, and publish a GitHub Release with `ScoreControlPlugin.qml` attached; bumped `ScoreControlPlugin.qml` to `0.1.0` and updated `musescore-plugin/README.md`.
     - Updated `src/app/api/plugin/download/route.ts` to fetch `ScoreControlPlugin.qml` from `releases/latest/download/ScoreControlPlugin.qml` with automatic fallback to `main` (plus `X-Plugin-Version` header and source/version telemetry), and added `tests/api/plugin-download.test.ts`.

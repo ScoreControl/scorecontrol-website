@@ -5,6 +5,7 @@ import SiteFooter from "./components/SiteFooter";
 import SiteLayout from "./components/SiteLayout";
 import { heroFont } from "./fonts";
 import EngravedDivider from "@/components/ui/EngravedDivider";
+import InteractiveMergeDemo from "@/components/home/InteractiveMergeDemo";
 import ProjectsDashboard from "@/components/projects/ProjectsDashboard";
 import { getCurrentUser, pageUserHasPassword } from "@/lib/auth/user";
 import { SETUP_PASSWORD_PATH } from "@/lib/auth/paths";
@@ -161,8 +162,8 @@ export default async function Home() {
           </div>
 
           <a
-            href="#workflow-heading"
-            aria-label="Scroll down to learn how ScoreControl works with MuseScore 4"
+            href="#demo-heading"
+            aria-label="Scroll down to try the live diff and merge demo"
             className="inline-flex h-9 w-9 items-center justify-center rounded-full border border-[var(--line)] bg-white/90 text-secondary shadow-xs backdrop-blur-sm transition hover:border-primary hover:bg-white motion-safe:animate-bounce"
           >
             <svg
@@ -180,6 +181,19 @@ export default async function Home() {
               />
             </svg>
           </a>
+        </div>
+      </section>
+
+      {/* Interactive no-login diff & merge demo */}
+      <section
+        aria-labelledby="demo-heading"
+        className="border-t border-[var(--line)] bg-[var(--bg)]"
+      >
+        <div className="mx-auto max-w-6xl px-6 py-14">
+          <h2 id="demo-heading" className="sr-only">
+            Interactive Diff and Merge Demo
+          </h2>
+          <InteractiveMergeDemo />
         </div>
       </section>
 

@@ -28,11 +28,22 @@ const SVG_NS = "http://www.w3.org/2000/svg";
 // Cache fetched score blobs per tab session so switching views/excerpts is instant.
 const blobCache = new Map<string, Promise<Blob>>();
 
-function fetchScoreBlob(projectId: string, sha256: string): Promise<Blob> {
-  const key = `${projectId}:${sha256}`;
+function fetchScoreBlob(
+  projectId: string,
+  sha256: string,
+  blobUrl?: string,
+  musicXml?: string,
+): Promise<Blob> {
+  if (musicXml !== undefined) {
+    return Promise.resolve(
+      new Blob([musicXml], { type: "application/vnd.recordare.musicxml+xml" }),
+    );
+  }
+  const url = blobUrl ?? `/api/projects/${projectId}/blobs/${sha256}`;
+  const key = blobUrl ?? `${projectId}:${sha256}`;
   const cached = blobCache.get(key);
   if (cached) return cached;
-  const promise = fetch(`/api/projects/${projectId}/blobs/${sha256}`, {
+  const promise = fetch(url, {
     credentials: "same-origin",
   }).then(async (res) => {
     if (!res.ok) throw new Error("Could not load the sheet music file.");
@@ -214,6 +225,8 @@ export default function ScoreSheetViewer({
   projectId,
   sha256,
   path,
+  blobUrl,
+  musicXml,
   highlightMeasures,
   highlightTone = "changed",
   diffChanges,
@@ -230,6 +243,10 @@ export default function ScoreSheetViewer({
   projectId: string;
   sha256: string;
   path: string;
+  /** Optional override URL for loading the score blob (e.g. unauthenticated review links). */
+  blobUrl?: string;
+  /** Optional inline MusicXML string (e.g. interactive homepage demo). */
+  musicXml?: string;
   highlightMeasures?: Set<number>;
   highlightTone?: HighlightTone;
   diffChanges?: ScoreChange[];
@@ -483,7 +500,7 @@ export default function ScoreSheetViewer({
     (async () => {
       try {
         const [blob, osmdMod] = await Promise.all([
-          fetchScoreBlob(projectId, sha256),
+          fetchScoreBlob(projectId, sha256, blobUrl, musicXml),
           import("opensheetmusicdisplay"),
         ]);
         const { OpenSheetMusicDisplay: OSMD, MXLHelper } = osmdMod;
@@ -584,7 +601,7 @@ export default function ScoreSheetViewer({
         }
       }
     };
-  }, [projectId, sha256, path, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
+  }, [projectId, sha256, blobUrl, musicXml, path, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
 
   // Effect 2: Render/swap the active page (instant if prerendered!) and prerender upcoming pages in the background.
   useEffect(() => {

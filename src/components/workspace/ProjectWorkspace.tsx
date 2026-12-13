@@ -19,6 +19,7 @@ import PullRequestDetail from "./PullRequestDetail";
 import MembersView from "./MembersView";
 import SettingsView from "./SettingsView";
 import UploadCommitModal from "./UploadCommitModal";
+import ShareReviewLinkModal from "./ShareReviewLinkModal";
 
 type Tab = "history" | "tree" | "pulls" | "members" | "settings";
 
@@ -53,6 +54,7 @@ export default function ProjectWorkspace({
   const [refreshKey, setRefreshKey] = useState(0);
 
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [newBranchOpen, setNewBranchOpen] = useState(false);
   const [newBranchFromHash, setNewBranchFromHash] = useState<string | null>(
     null,
@@ -310,6 +312,13 @@ export default function ProjectWorkspace({
               <>
                 <button
                   type="button"
+                  onClick={() => setShareOpen(true)}
+                  className="h-8 rounded-md border border-[var(--line)] bg-white px-2.5 text-xs font-medium text-secondary hover:border-primary"
+                >
+                  Share Review Link
+                </button>
+                <button
+                  type="button"
                   onClick={() => {
                     setBranchError("");
                     setNewBranchFromHash(null);
@@ -534,6 +543,17 @@ export default function ProjectWorkspace({
             </form>
           </div>
         </div>
+      )}
+
+      {shareOpen && (
+        <ShareReviewLinkModal
+          projectId={project.id}
+          branchName={selectedBranch}
+          commitHash={selectedCommitHash}
+          baseCommitHash={compareTargetHash}
+          onClose={() => setShareOpen(false)}
+          onToast={showToast}
+        />
       )}
 
       {toast && (

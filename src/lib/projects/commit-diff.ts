@@ -21,19 +21,17 @@ const ENGINE_TIMEOUT_MS = 45_000;
 export type CommitDiffDeps = { db?: PrismaClient; engine?: EngineDeps; download?: typeof downloadBlob };
 
 /**
- * GET /api/projects/:id/commits/:hash/diff — what this commit changed relative to its first parent,
- * or relative to an explicit `baseHash` when `?base=<hash>` is provided.
- * Returns the same notation/audio/metadata diff shape as GET /pulls/:number/changes.
+ * Compute a commit's diff relative to its first parent or an explicit `baseHash`.
+ * Callers MUST authorize access to `projectId` (via `requireProjectRole` or an active review link)
+ * before invoking this helper.
  */
-export async function commitDiff(
-  userId: string,
+export async function computeCommitDiffForProject(
   projectId: string,
   hash: string,
   deps: CommitDiffDeps = {},
   baseHash?: string,
 ): Promise<CommitDiffResponse> {
   const { db = getDb(), engine = engineDeps(), download = downloadBlob } = deps;
-  await requireProjectRole(userId, projectId, "viewer", db);
 
   const commit = await db.commit.findUnique({
     where: { projectId_hash: { projectId, hash } },
@@ -131,4 +129,21 @@ export async function commitDiff(
     ...(c.expression_after != null ? { expressionAfter: c.expression_after } : {}),
   }));
   return reply("structural_diff", changes, diff.value.truncated, diff.value.audio, diff.value.metadata);
+}
+
+/**
+ * GET /api/projects/:id/commits/:hash/diff — what this commit changed relative to its first parent,
+ * or relative to an explicit `baseHash` when `?base=<hash>` is provided.
+ * Returns the same notation/audio/metadata diff shape as GET /pulls/:number/changes.
+ */
+export async function commitDiff(
+  userId: string,
+  projectId: string,
+  hash: string,
+  deps: CommitDiffDeps = {},
+  baseHash?: string,
+): Promise<CommitDiffResponse> {
+  const { db = getDb() } = deps;
+  await requireProjectRole(userId, projectId, "viewer", db);
+  return computeCommitDiffForProject(projectId, hash, deps, baseHash);
 }

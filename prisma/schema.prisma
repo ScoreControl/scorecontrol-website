@@ -42,6 +42,7 @@ model User {
   idempotencyKeys    IdempotencyKey[]
   llmKey             UserLlmKey?
   feedbackReports    FeedbackReport[]
+  reviewLinks        ReviewLink[]
 
   @@map("users")
 }
@@ -81,6 +82,7 @@ model Project {
   blobs         Blob[]
   tags          Tag[]
   pullRequests  PullRequest[]
+  reviewLinks   ReviewLink[]
 
   @@unique([ownerId, slug])
   @@map("projects")
@@ -476,4 +478,33 @@ model FeedbackReport {
   @@index([kind, createdAt])
   @@index([projectId])
   @@map("feedback_reports")
+}
+
+// ─── No-login shareable review links ────────────────────────────────────────
+
+/// Read-only capability link allowing unauthenticated teammates to view a score, hear playback,
+/// and inspect a commit diff. Revocable and optionally expiring.
+model ReviewLink {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId      String    @map("project_id") @db.Uuid
+  createdById    String?   @map("created_by_id") @db.Uuid
+  /// URL-safe high-entropy capability token (e.g. 32 base64url chars).
+  token          String    @unique
+  /// Optional draft name; when commitHash is null, resolves this branch's latest commit.
+  branchName     String?   @map("branch_name")
+  /// Optional pinned commit hash; when null, follows branchName (or project default branch).
+  commitHash     String?   @map("commit_hash")
+  /// Optional explicit base commit hash for diff comparison; defaults to first parent.
+  baseCommitHash String?   @map("base_commit_hash")
+  /// Optional reviewer note shown at the top of the public review page.
+  label          String?
+  revokedAt      DateTime? @map("revoked_at") @db.Timestamptz(3)
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(3)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  project   Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy User?   @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@map("review_links")
 }
