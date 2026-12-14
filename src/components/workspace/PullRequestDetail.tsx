@@ -469,8 +469,8 @@ export default function PullRequestDetail({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-4">
-        <div>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+        <div className="min-w-0 flex-1">
           <button
             type="button"
             onClick={onBack}
@@ -479,7 +479,7 @@ export default function PullRequestDetail({
             ← All Proposals
           </button>
           <div className="flex flex-wrap items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-[var(--ink)] sm:text-3xl">
+            <h1 className="break-words text-2xl font-bold text-[var(--ink)] sm:text-3xl">
               #{pr.number} {pr.title}
             </h1>
             <span
@@ -519,7 +519,7 @@ export default function PullRequestDetail({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <div className="inline-flex items-center gap-1.5">
             <button
               type="button"
@@ -527,9 +527,23 @@ export default function PullRequestDetail({
                 setThreadTarget(null);
                 setThreadsDrawerOpen(true);
               }}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold text-secondary hover:border-secondary"
+              aria-label={`Comments (${openThreadTotal} open)`}
+              title={`Comments (${openThreadTotal} open)`}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-2.5 py-2 text-xs font-semibold text-secondary hover:border-secondary"
             >
-              <span>Comments</span>
+              <svg
+                xmlns="http://www.w3.org/2000/svg"
+                viewBox="0 0 20 20"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+                className="h-4 w-4"
+              >
+                <path d="M17 9.5c0 3.59-3.13 6.5-7 6.5-1.1 0-2.14-.24-3.07-.67L3 16.5l1.12-3.03A6.2 6.2 0 0 1 3 9.5C3 5.91 6.13 3 10 3s7 2.91 7 6.5Z" />
+              </svg>
               <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">
                 {openThreadTotal}
               </span>
@@ -537,7 +551,7 @@ export default function PullRequestDetail({
             <HelpTip
               label="How proposal review comments work"
               title="Proposal review comments"
-              content="Click any bar or staff on the proposal's score diff or conflict preview to pin a comment thread, or click Comments to browse all open and resolved notes."
+              content="Click any bar or staff on the proposal's score diff or conflict preview to pin a comment thread, or click this button to browse all open and resolved notes."
             />
           </div>
           {pr.status !== "merged" && hasRole(role, "editor") && (
