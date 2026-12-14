@@ -28,8 +28,15 @@ import {
 } from "@/lib/ui/copy";
 import EngravingLoader from "@/components/ui/EngravingLoader";
 import { useFeedbackModal } from "@/components/ui/FeedbackModal";
+import HelpTip from "@/components/ui/HelpTip";
 import ScoreLayerDiffSection from "./ScoreLayerDiffSection";
 import ScoreSheetViewer from "./ScoreSheetViewer";
+import SemanticDiffSummary from "./SemanticDiffSummary";
+import ThreadReviewDrawer from "./ThreadReviewDrawer";
+import type {
+  CommentThreadItem,
+  ListThreadsResponse,
+} from "@/lib/threads/schemas";
 
 export default function PullRequestDetail({
   projectId,
@@ -79,6 +86,17 @@ export default function PullRequestDetail({
     Record<string, "ours" | "theirs" | "base">
   >({});
   const [updatingStatus, setUpdatingStatus] = useState(false);
+  const [threads, setThreads] = useState<CommentThreadItem[]>([]);
+  const [openThreadsByMeasure, setOpenThreadsByMeasure] = useState<
+    Record<string, number>
+  >({});
+  const [threadsLoadedKey, setThreadsLoadedKey] = useState("");
+  const [threadsDrawerOpen, setThreadsDrawerOpen] = useState(false);
+  const [threadTarget, setThreadTarget] = useState<{
+    measure: number;
+    staff?: string | null;
+  } | null>(null);
+  const threadsLoading = threadsLoadedKey !== fetchKey;
 
   useEffect(() => {
     let active = true;
@@ -325,6 +343,42 @@ export default function PullRequestDetail({
     [conflicts, pr?.target, pr?.source],
   );
 
+  // Load bar-pinned review threads for this pull request.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiFetch<ListThreadsResponse>(
+          `/api/projects/${projectId}/threads?pullNumber=${pullNumber}&status=all`,
+        );
+        if (active) {
+          setThreads(res.threads);
+          setOpenThreadsByMeasure(res.openCountByMeasure);
+          setThreadsLoadedKey(fetchKey);
+        }
+      } catch {
+        if (active) {
+          setThreads([]);
+          setOpenThreadsByMeasure({});
+          setThreadsLoadedKey(fetchKey);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [projectId, pullNumber, fetchKey]);
+
+  const openThreadTotal = useMemo(
+    () => threads.filter((t) => t.status === "open").length,
+    [threads],
+  );
+
+  const handleOpenMeasureThread = (info: { part: string; measure: number }) => {
+    setThreadTarget({ measure: info.measure, staff: info.part });
+    setThreadsDrawerOpen(true);
+  };
+
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-[var(--line)] bg-white py-20 text-center">
@@ -466,6 +520,26 @@ export default function PullRequestDetail({
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setThreadTarget(null);
+                setThreadsDrawerOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-3 py-2 text-xs font-semibold text-secondary hover:border-secondary"
+            >
+              <span>Comments</span>
+              <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">
+                {openThreadTotal}
+              </span>
+            </button>
+            <HelpTip
+              label="How proposal review comments work"
+              title="Proposal review comments"
+              content="Click any bar or staff on the proposal's score diff or conflict preview to pin a comment thread, or click Comments to browse all open and resolved notes."
+            />
+          </div>
           {pr.status !== "merged" && hasRole(role, "editor") && (
             <button
               type="button"
@@ -754,20 +828,27 @@ export default function PullRequestDetail({
                             : NaN;
                           if (!Number.isFinite(staffNum) || staffNum <= 0) return null;
                           return (
-                            <button
-                              type="button"
-                              onClick={() => setSoloConflictStaff((v) => !v)}
-                              aria-pressed={soloConflictStaff}
-                              className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                                soloConflictStaff
-                                  ? "bg-[var(--conf)] text-white"
-                                  : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-secondary"
-                              }`}
-                            >
-                              {soloConflictStaff
-                                ? `Soloing Staff ${staffNum} ✓`
-                                : `Solo Staff ${staffNum}`}
-                            </button>
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSoloConflictStaff((v) => !v)}
+                                aria-pressed={soloConflictStaff}
+                                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                                  soloConflictStaff
+                                    ? "bg-[var(--conf)] text-white"
+                                    : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-secondary"
+                                }`}
+                              >
+                                {soloConflictStaff
+                                  ? `Soloing Staff ${staffNum} ✓`
+                                  : `Solo Staff ${staffNum}`}
+                              </button>
+                              <HelpTip
+                                label="How Solo Staff works during conflict resolution"
+                                title="Solo conflicting staff"
+                                content="Isolates just the conflicting staff during audio playback (combined with bar looping) so you can audition both drafts side-by-side before choosing."
+                              />
+                            </div>
                           );
                         })()}
                         <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 text-xs">
@@ -825,6 +906,8 @@ export default function PullRequestDetail({
                       highlightTone="conflict"
                       fromMeasure={Math.max(1, activeConflictRange.from - 1)}
                       toMeasure={activeConflictRange.to + 1}
+                      threadCountsByMeasure={openThreadsByMeasure}
+                      onOpenMeasureThread={handleOpenMeasureThread}
                     />
                   </div>
                 )}
@@ -1044,6 +1127,27 @@ export default function PullRequestDetail({
             ))}
           </div>
 
+          {visibleChanges.length > 0 && (
+            <SemanticDiffSummary
+              changes={visibleChanges}
+              onJumpToMeasureRange={
+                canSplitPreview
+                  ? (from, to) => {
+                      const match = measureRangesOnly.find(
+                        (r) =>
+                          r.from !== null &&
+                          r.to !== null &&
+                          r.from <= from &&
+                          r.to >= to,
+                      );
+                      setFocusedRangeId(match?.id ?? "all");
+                      setDiffMode("split");
+                    }
+                  : undefined
+              }
+            />
+          )}
+
           {diffMode === "text" ? (
             <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
               <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 text-xs">
@@ -1164,6 +1268,8 @@ export default function PullRequestDetail({
                       ? activeRange.to + 1
                       : undefined
                   }
+                  threadCountsByMeasure={openThreadsByMeasure}
+                  onOpenMeasureThread={handleOpenMeasureThread}
                 />
               </div>
             </div>
@@ -1287,6 +1393,23 @@ export default function PullRequestDetail({
           )}
         </section>
       )}
+
+      <ThreadReviewDrawer
+        open={threadsDrawerOpen}
+        onClose={() => setThreadsDrawerOpen(false)}
+        projectId={projectId}
+        role={role}
+        pullNumber={pr.number}
+        targetMeasure={threadTarget}
+        onClearTargetMeasure={() => setThreadTarget(null)}
+        threads={threads}
+        loading={threadsLoading}
+        onThreadsUpdated={(next) => {
+          setThreads(next.threads);
+          setOpenThreadsByMeasure(next.openCountByMeasure);
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 }

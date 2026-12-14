@@ -24,6 +24,7 @@ import {
   applyGranularDiffColoring,
   type DiffSide,
 } from "@/lib/ui/scoreDiffColoring";
+import HelpTip from "@/components/ui/HelpTip";
 
 export type HighlightTone = "changed" | "removed" | "added" | "conflict";
 
@@ -71,6 +72,8 @@ function applyMeasureOverlays(
   highlightMeasures: Set<number>,
   highlightTone: HighlightTone,
   selectedMeasure: { part: string; measure: number } | null | undefined,
+  threadCountsByMeasure?: Record<string, number>,
+  canComment?: boolean,
 ) {
   const svgs = Array.from(container.querySelectorAll("svg"));
   if (!svgs.length) return;
@@ -101,7 +104,17 @@ function applyMeasureOverlays(
     maxX: number;
     maxY: number;
   };
+  type StaffHit = {
+    pageIdx: number;
+    measureNumber: number;
+    partName: string;
+    x1: number;
+    y1: number;
+    x2: number;
+    y2: number;
+  };
   const boxes = new Map<string, Box>();
+  const staffHits: StaffHit[] = [];
 
   for (const measureRow of graphic.MeasureList) {
     if (!measureRow?.length) continue;
@@ -138,6 +151,12 @@ function applyMeasureOverlays(
       if (!Number.isFinite(x1) || !Number.isFinite(y1) || x2 <= x1 || y2 <= y1) {
         continue;
       }
+      const partName =
+        gm.ParentStaff?.ParentInstrument?.Name ||
+        gm.ParentStaff?.ParentInstrument?.NameLabel?.text ||
+        "Score";
+      staffHits.push({ pageIdx, measureNumber: mNum, partName, x1, y1, x2, y2 });
+
       const key = `${pageIdx}:${mNum}`;
       const existing = boxes.get(key);
       if (existing) {
@@ -146,10 +165,6 @@ function applyMeasureOverlays(
         existing.maxX = Math.max(existing.maxX, x2);
         existing.maxY = Math.max(existing.maxY, y2);
       } else {
-        const partName =
-          gm.ParentStaff?.ParentInstrument?.Name ||
-          gm.ParentStaff?.ParentInstrument?.NameLabel?.text ||
-          "Score";
         boxes.set(key, {
           pageIdx,
           measureNumber: mNum,
@@ -192,6 +207,7 @@ function applyMeasureOverlays(
 
     const hit = document.createElementNS(SVG_NS, "rect");
     hit.setAttribute("data-sc-overlay", "true");
+    hit.setAttribute("data-sc-measure-box", String(box.measureNumber));
     hit.setAttribute("data-sc-measure", String(box.measureNumber));
     hit.setAttribute("data-sc-part", box.partName);
     hit.setAttribute("x", x.toFixed(1));
@@ -201,9 +217,92 @@ function applyMeasureOverlays(
     hit.setAttribute("fill", "transparent");
     hit.style.cursor = "pointer";
     const title = document.createElementNS(SVG_NS, "title");
-    title.textContent = `${box.partName}, measure ${box.measureNumber} (click to seek)`;
+    title.textContent = canComment
+      ? `${box.partName}, Bar ${box.measureNumber} (click to comment or seek)`
+      : `${box.partName}, measure ${box.measureNumber} (click to seek)`;
     hit.appendChild(title);
     svg.appendChild(hit);
+  }
+
+  // Per-staff hit overlays so clicking a specific staff targets that staff's part name.
+  for (const sh of staffHits) {
+    const svg = svgs[sh.pageIdx];
+    if (!svg) continue;
+    const padX = 2;
+    const padY = 6;
+    const sx = Math.max(0, sh.x1 - padX);
+    const sy = Math.max(0, sh.y1 - padY);
+    const sw = Math.max(8, sh.x2 - sh.x1 + padX * 2);
+    const shHeight = Math.max(16, sh.y2 - sh.y1 + padY * 2);
+
+    const staffHit = document.createElementNS(SVG_NS, "rect");
+    staffHit.setAttribute("data-sc-overlay", "true");
+    staffHit.setAttribute("data-sc-measure", String(sh.measureNumber));
+    staffHit.setAttribute("data-sc-part", sh.partName);
+    staffHit.setAttribute("x", sx.toFixed(1));
+    staffHit.setAttribute("y", sy.toFixed(1));
+    staffHit.setAttribute("width", sw.toFixed(1));
+    staffHit.setAttribute("height", shHeight.toFixed(1));
+    staffHit.setAttribute("fill", "transparent");
+    staffHit.style.cursor = "pointer";
+    const title = document.createElementNS(SVG_NS, "title");
+    title.textContent = canComment
+      ? `${sh.partName}, Bar ${sh.measureNumber} (click to open or start a thread)`
+      : `${sh.partName}, measure ${sh.measureNumber} (click to seek)`;
+    staffHit.appendChild(title);
+    svg.appendChild(staffHit);
+  }
+
+  // Subtle bar-pinned open thread count badges at top-right of each measure.
+  if (threadCountsByMeasure) {
+    for (const box of boxes.values()) {
+      const count = threadCountsByMeasure[String(box.measureNumber)] ?? 0;
+      if (count <= 0) continue;
+      const svg = svgs[box.pageIdx];
+      if (!svg) continue;
+
+      const label = count > 9 ? "9+" : String(count);
+      const pillW = label.length > 1 ? 22 : 17;
+      const pillH = 16;
+      const px = Math.max(2, box.maxX - pillW - 1);
+      const py = Math.max(2, box.minY - pillH - 2);
+
+      const g = document.createElementNS(SVG_NS, "g");
+      g.setAttribute("data-sc-overlay", "true");
+      g.setAttribute("data-sc-thread-pin", "true");
+      g.setAttribute("data-sc-measure", String(box.measureNumber));
+      g.setAttribute("data-sc-part", box.partName);
+      g.style.cursor = "pointer";
+
+      const badge = document.createElementNS(SVG_NS, "rect");
+      badge.setAttribute("x", px.toFixed(1));
+      badge.setAttribute("y", py.toFixed(1));
+      badge.setAttribute("width", String(pillW));
+      badge.setAttribute("height", String(pillH));
+      badge.setAttribute("rx", "8");
+      badge.setAttribute("fill", "#3E537E");
+      badge.setAttribute("stroke", "#FFFFFF");
+      badge.setAttribute("stroke-width", "1.2");
+      g.appendChild(badge);
+
+      const text = document.createElementNS(SVG_NS, "text");
+      text.setAttribute("x", (px + pillW / 2).toFixed(1));
+      text.setAttribute("y", (py + pillH / 2 + 3.5).toFixed(1));
+      text.setAttribute("text-anchor", "middle");
+      text.setAttribute("fill", "#FFFFFF");
+      text.setAttribute("font-size", "9.5");
+      text.setAttribute("font-weight", "700");
+      text.setAttribute("font-family", "ui-monospace, SFMono-Regular, Menlo, monospace");
+      text.style.pointerEvents = "none";
+      text.textContent = label;
+      g.appendChild(text);
+
+      const title = document.createElementNS(SVG_NS, "title");
+      title.textContent = `${count} open review ${count === 1 ? "thread" : "threads"} on Bar ${box.measureNumber} — click to open`;
+      g.appendChild(title);
+
+      svg.appendChild(g);
+    }
   }
 }
 
@@ -214,9 +313,13 @@ function updatePlayheadOverlay(
   if (!container) return;
   container.querySelectorAll("[data-sc-playhead='true']").forEach((el) => el.remove());
   if (playingMeasure === null) return;
-  const hit = container.querySelector<SVGRectElement>(
-    `rect[data-sc-measure='${playingMeasure}']`,
-  );
+  const hit =
+    container.querySelector<SVGRectElement>(
+      `rect[data-sc-measure-box='${playingMeasure}']`,
+    ) ??
+    container.querySelector<SVGRectElement>(
+      `rect[data-sc-measure='${playingMeasure}']`,
+    );
   if (!hit || !hit.parentElement) return;
   const ring = document.createElementNS(SVG_NS, "rect");
   ring.setAttribute("data-sc-playhead", "true");
@@ -254,6 +357,8 @@ export default function ScoreSheetViewer({
   compact = false,
   selectedMeasure,
   onSelectMeasure,
+  threadCountsByMeasure,
+  onOpenMeasureThread,
 }: {
   projectId: string;
   sha256: string;
@@ -282,6 +387,10 @@ export default function ScoreSheetViewer({
   compact?: boolean;
   selectedMeasure?: { part: string; measure: number } | null;
   onSelectMeasure?: (info: { part: string; measure: number }) => void;
+  /** Optional map of measure number string -> open review thread count for rendering pin badges. */
+  threadCountsByMeasure?: Record<string, number>;
+  /** Called when a user clicks a measure/staff box or pin badge to open or start a review thread. */
+  onOpenMeasureThread?: (info: { part: string; measure: number }) => void;
 }) {
   const displayRef = useRef<HTMLDivElement | null>(null);
   const scratchRef = useRef<HTMLDivElement | null>(null);
@@ -757,6 +866,16 @@ export default function ScoreSheetViewer({
     setLoopEnabled(true);
   };
 
+  const threadCountsKey = useMemo(() => {
+    if (!threadCountsByMeasure) return "";
+    return Object.entries(threadCountsByMeasure)
+      .filter(([, count]) => count > 0)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([m, c]) => `${m}:${c}`)
+      .join(",");
+  }, [threadCountsByMeasure]);
+  const hasThreadAction = Boolean(onOpenMeasureThread);
+
   // Effect 2: Render/swap the active page (instant if prerendered!) and prerender upcoming pages in the background.
   useEffect(() => {
     const instance = osmdRef.current;
@@ -764,7 +883,7 @@ export default function ScoreSheetViewer({
     const display = displayRef.current;
     if (!instance || !scratch || !display || sheetVersion === 0) return;
 
-    const layoutSig = `${sheetVersion}:${containerWidth}:${zoom}:${highlightKey}:${highlightTone}:${effectiveDiffSide}:${peerMeasureCount ?? ""}:${diffChangesKey}:${selectedMeasure?.measure ?? ""}`;
+    const layoutSig = `${sheetVersion}:${containerWidth}:${zoom}:${highlightKey}:${highlightTone}:${effectiveDiffSide}:${peerMeasureCount ?? ""}:${diffChangesKey}:${selectedMeasure?.measure ?? ""}:${threadCountsKey}:${hasThreadAction ? 1 : 0}`;
     const makeKey = (from?: number, to?: number) => `${layoutSig}:${from ?? 0}-${to ?? 0}`;
 
     const decorateRenderedScratch = () => {
@@ -792,6 +911,8 @@ export default function ScoreSheetViewer({
         overlayHighlights,
         highlightTone,
         selectedMeasure,
+        threadCountsByMeasure,
+        hasThreadAction,
       );
     };
 
@@ -984,6 +1105,9 @@ export default function ScoreSheetViewer({
     effectiveDiffSide,
     peerMeasureCount,
     selectedMeasure,
+    threadCountsByMeasure,
+    threadCountsKey,
+    hasThreadAction,
     pageSizeMode,
     isExternallyBounded,
     targetRowsPerPage,
@@ -1108,25 +1232,37 @@ export default function ScoreSheetViewer({
               >
                 ↻ {loopEnabled ? `${loopFrom}–${loopTo}` : changedLoopRange ? "Loop diff" : "Loop"}
               </button>
+              <HelpTip
+                label="How bar looping works"
+                title="Bar-range loop"
+                content="Repeats playback over changed bars or any custom bar range. Click any bar on the score to jump playback there."
+              />
               {effectivePartMix.length > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setMixerOpen((v) => !v)}
-                  aria-expanded={mixerOpen}
-                  className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
-                    mixerOpen ||
-                    effectivePartMix.some((p) => p.solo || p.muted)
-                      ? "bg-[var(--accent-soft)] font-semibold text-secondary ring-1 ring-secondary/30"
-                      : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-primary"
-                  }`}
-                >
-                  Mixer
-                  {effectivePartMix.some((p) => p.solo)
-                    ? ` (S:${effectivePartMix.filter((p) => p.solo).length})`
-                    : effectivePartMix.some((p) => p.muted)
-                      ? ` (M:${effectivePartMix.filter((p) => p.muted).length})`
-                      : ""}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => setMixerOpen((v) => !v)}
+                    aria-expanded={mixerOpen}
+                    className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                      mixerOpen ||
+                      effectivePartMix.some((p) => p.solo || p.muted)
+                        ? "bg-[var(--accent-soft)] font-semibold text-secondary ring-1 ring-secondary/30"
+                        : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-primary"
+                    }`}
+                  >
+                    Mixer
+                    {effectivePartMix.some((p) => p.solo)
+                      ? ` (S:${effectivePartMix.filter((p) => p.solo).length})`
+                      : effectivePartMix.some((p) => p.muted)
+                        ? ` (M:${effectivePartMix.filter((p) => p.muted).length})`
+                        : ""}
+                  </button>
+                  <HelpTip
+                    label="How the playback mixer works"
+                    title="Part mixer & sound engine"
+                    content="Solo (S), mute (M), or adjust volume (0–200%) per part using MuseScore's saved mix, or switch between MS Basic SoundFont and Web Audio."
+                  />
+                </>
               )}
             </div>
           )}
@@ -1352,6 +1488,12 @@ export default function ScoreSheetViewer({
           </div>
           <div className="flex items-center gap-1">
             <span className="text-[var(--ink-3)]">Bars/page:</span>
+            <HelpTip
+              label="How bars per page pagination works"
+              title="Bars per page"
+              content="Controls how many measures render at once for smooth engraving. Auto fits your screen width; choose All for continuous scrolling."
+              className="mr-0.5"
+            />
             {(["auto", 8, 16, 32, 0] as const).map((mode) => (
               <button
                 key={String(mode)}
@@ -1398,9 +1540,21 @@ export default function ScoreSheetViewer({
           <div
             ref={displayRef}
             onClick={(e) => {
-              const rect = (e.target as Element | null)?.closest?.(
-                "rect[data-sc-measure]",
-              );
+              const target = e.target as Element | null;
+              const pin = target?.closest?.("[data-sc-thread-pin='true']");
+              if (pin) {
+                const m = Number.parseInt(
+                  pin.getAttribute("data-sc-measure") ?? "",
+                  10,
+                );
+                const part = pin.getAttribute("data-sc-part") ?? "Score";
+                if (Number.isFinite(m)) {
+                  onSelectMeasure?.({ part, measure: m });
+                  onOpenMeasureThread?.({ part, measure: m });
+                }
+                return;
+              }
+              const rect = target?.closest?.("rect[data-sc-measure]");
               if (!rect) return;
               const m = Number.parseInt(
                 rect.getAttribute("data-sc-measure") ?? "",
@@ -1410,6 +1564,7 @@ export default function ScoreSheetViewer({
               if (Number.isFinite(m)) {
                 playerRef.current?.seekToMeasure(m);
                 onSelectMeasure?.({ part, measure: m });
+                onOpenMeasureThread?.({ part, measure: m });
               }
             }}
             className={`[&_svg]:max-w-full ${rendering ? "opacity-0" : "opacity-100 transition-opacity"}`}

@@ -1,0 +1,390 @@
+{
+  "transposition": [
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": "C4 (quarter note)",
+      "after": null
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": null,
+      "after": "D4 (quarter note)"
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "2.0",
+      "kind": "Note",
+      "before": "D4 (quarter note)",
+      "after": null
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "2.0",
+      "kind": "Note",
+      "before": null,
+      "after": "E4 (quarter note)"
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "3.0",
+      "kind": "Note",
+      "before": "E4 (quarter note)",
+      "after": null
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "3.0",
+      "kind": "Note",
+      "before": null,
+      "after": "F4 sharp (quarter note)"
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "4.0",
+      "kind": "Note",
+      "before": "G4 (quarter note)",
+      "after": null
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "4.0",
+      "kind": "Note",
+      "before": null,
+      "after": "A4 (quarter note)"
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": "G4 (quarter note)",
+      "after": null
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": null,
+      "after": "A4 (quarter note)"
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "2.0",
+      "kind": "Note",
+      "before": "E4 (quarter note)",
+      "after": null
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "2.0",
+      "kind": "Note",
+      "before": null,
+      "after": "F4 sharp (quarter note)"
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "3.0",
+      "kind": "Note",
+      "before": "D4 (quarter note)",
+      "after": null
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "3.0",
+      "kind": "Note",
+      "before": null,
+      "after": "E4 (quarter note)"
+    }
+  ],
+  "chordRevoicing": [
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": "C5 (half note)",
+      "after": null
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": null,
+      "after": "E5 (half note)"
+    },
+    {
+      "measure": "2",
+      "staff": 2,
+      "partName": "Alto",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": "G4 (half note)",
+      "after": null
+    },
+    {
+      "measure": "2",
+      "staff": 2,
+      "partName": "Alto",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": null,
+      "after": "C5 (half note)"
+    },
+    {
+      "measure": "2",
+      "staff": 3,
+      "partName": "Tenor",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": "E4 (half note)",
+      "after": null
+    },
+    {
+      "measure": "2",
+      "staff": 3,
+      "partName": "Tenor",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": null,
+      "after": "G4 (half note)"
+    }
+  ],
+  "lyricPass": [
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "1.0",
+      "kind": "Lyric",
+      "before": "\"la\"",
+      "after": "\"rise\""
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "2.0",
+      "kind": "Lyric",
+      "before": "\"da\"",
+      "after": "\"up\""
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "3.0",
+      "kind": "Lyric",
+      "before": "\"di\"",
+      "after": "\"to\""
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "4.0",
+      "kind": "Lyric",
+      "before": "\"da\"",
+      "after": "\"the\""
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "1.0",
+      "kind": "Lyric",
+      "before": "\"oh\"",
+      "after": "\"morn\""
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "2.0",
+      "kind": "Lyric",
+      "before": "\"my\"",
+      "after": "\"ing\""
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Soprano",
+      "beat": "3.0",
+      "kind": "Lyric",
+      "before": "\"song\"",
+      "after": "\"light\""
+    }
+  ],
+  "dynamicArticulationPass": [
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": "E4 (quarter note), articulations=[]",
+      "after": "E4 (quarter note), articulations=[staccato]",
+      "expressionBefore": "p",
+      "expressionAfter": "f"
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "1.0",
+      "kind": "Dynamic",
+      "before": "p",
+      "after": "f",
+      "expressionBefore": "p",
+      "expressionAfter": "f"
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "2.0",
+      "kind": "Note",
+      "before": "F4 (quarter note), articulations=[]",
+      "after": "F4 (quarter note), articulations=[staccato]",
+      "expressionBefore": "p",
+      "expressionAfter": "f"
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "3.0",
+      "kind": "Note",
+      "before": "G4 (quarter note), articulations=[]",
+      "after": "G4 (quarter note), articulations=[staccato]",
+      "expressionBefore": "p",
+      "expressionAfter": "f"
+    },
+    {
+      "measure": "1",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "4.0",
+      "kind": "Note",
+      "before": "A4 (quarter note), articulations=[]",
+      "after": "A4 (quarter note), articulations=[accent]",
+      "expressionBefore": "p",
+      "expressionAfter": "f"
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "1.0",
+      "kind": "Note",
+      "before": "B4 (quarter note), articulations=[]",
+      "after": "B4 (quarter note), articulations=[accent]",
+      "expressionAfter": "ff"
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "1.0",
+      "kind": "Dynamic",
+      "before": null,
+      "after": "ff",
+      "expressionAfter": "ff"
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "2.0",
+      "kind": "Note",
+      "before": "C5 (quarter note), articulations=[]",
+      "after": "C5 (quarter note), articulations=[staccato]",
+      "expressionAfter": "ff"
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "3.0",
+      "kind": "Note",
+      "before": "B4 (quarter note), articulations=[]",
+      "after": "B4 (quarter note), articulations=[staccato]",
+      "expressionAfter": "ff"
+    },
+    {
+      "measure": "2",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "4.0",
+      "kind": "Note",
+      "before": "A4 (quarter note), articulations=[]",
+      "after": "A4 (quarter note), articulations=[accent]",
+      "expressionAfter": "ff"
+    },
+    {
+      "measure": "3",
+      "staff": 1,
+      "partName": "Violin",
+      "beat": "1.0",
+      "kind": "Dynamic",
+      "before": null,
+      "after": "mf",
+      "expressionAfter": "mf"
+    }
+  ],
+  "addedPart": [
+    {
+      "measure": "0",
+      "staff": 3,
+      "partName": "Tenor",
+      "beat": "1.0",
+      "kind": "part",
+      "before": null,
+      "after": "part 2"
+    }
+  ],
+  "removedPart": [
+    {
+      "measure": "0",
+      "staff": 3,
+      "partName": "Tenor",
+      "beat": "1.0",
+      "kind": "part",
+      "before": "part 2",
+      "after": null
+    }
+  ]
+}

@@ -43,6 +43,9 @@ model User {
   llmKey             UserLlmKey?
   feedbackReports    FeedbackReport[]
   reviewLinks        ReviewLink[]
+  createdThreads     CommentThread[]  @relation("ThreadCreator")
+  resolvedThreads    CommentThread[]  @relation("ThreadResolver")
+  comments           Comment[]        @relation("CommentAuthor")
 
   @@map("users")
 }
@@ -81,8 +84,9 @@ model Project {
   commits       Commit[]
   blobs         Blob[]
   tags          Tag[]
-  pullRequests  PullRequest[]
-  reviewLinks   ReviewLink[]
+  pullRequests   PullRequest[]
+  reviewLinks    ReviewLink[]
+  commentThreads CommentThread[]
 
   @@unique([ownerId, slug])
   @@map("projects")
@@ -507,4 +511,59 @@ model ReviewLink {
 
   @@index([projectId, createdAt])
   @@map("review_links")
+}
+
+// ─── Bar-pinned threaded review comments ────────────────────────────────────
+
+enum CommentThreadStatus {
+  OPEN
+  RESOLVED
+
+  @@map("comment_thread_status")
+}
+
+/// A bar-pinned review thread on a commit or pull request.
+model CommentThread {
+  id           String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId    String              @map("project_id") @db.Uuid
+  commitHash   String?             @map("commit_hash")
+  pullNumber   Int?                @map("pull_number")
+  /// 1-based measure (bar) number this thread is pinned to (0 for score-level).
+  measure      Int
+  /// Optional part/staff label (e.g. "Soprano" or "Staff 1").
+  staff        String?
+  status       CommentThreadStatus @default(OPEN)
+  createdById  String?             @map("created_by_id") @db.Uuid
+  resolvedById String?             @map("resolved_by_id") @db.Uuid
+  resolvedAt   DateTime?           @map("resolved_at") @db.Timestamptz(3)
+  createdAt    DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  createdBy  User?     @relation("ThreadCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  resolvedBy User?     @relation("ThreadResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+  comments   Comment[]
+
+  @@index([projectId, commitHash, status])
+  @@index([projectId, pullNumber, status])
+  @@index([projectId, measure])
+  @@map("comment_threads")
+}
+
+/// A single comment or reply inside a bar-pinned CommentThread, with validated @mentions.
+model Comment {
+  id        String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  threadId  String   @map("thread_id") @db.Uuid
+  authorId  String?  @map("author_id") @db.Uuid
+  body      String
+  /// Validated usernames mentioned via @username inside `body`.
+  mentions  String[] @default([])
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  thread CommentThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+  author User?         @relation("CommentAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([threadId, createdAt])
+  @@map("comments")
 }

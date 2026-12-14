@@ -39,10 +39,17 @@ import {
   formatFileRole,
 } from "@/lib/ui/copy";
 import { useFeedbackModal } from "@/components/ui/FeedbackModal";
+import HelpTip from "@/components/ui/HelpTip";
 import ScoreLayerDiffSection, {
   countLayerDiffChanges,
 } from "./ScoreLayerDiffSection";
 import ScoreSheetViewer from "./ScoreSheetViewer";
+import SemanticDiffSummary from "./SemanticDiffSummary";
+import ThreadReviewDrawer from "./ThreadReviewDrawer";
+import type {
+  CommentThreadItem,
+  ListThreadsResponse,
+} from "@/lib/threads/schemas";
 
 export default function ScoreView({
   projectId,
@@ -98,7 +105,18 @@ export default function ScoreView({
   }>({});
   const [showMeasureOps, setShowMeasureOps] = useState(false);
   const [focusedRangeId, setFocusedRangeId] = useState<string>("all");
+  const [threads, setThreads] = useState<CommentThreadItem[]>([]);
+  const [openThreadsByMeasure, setOpenThreadsByMeasure] = useState<
+    Record<string, number>
+  >({});
+  const [threadsLoadedKey, setThreadsLoadedKey] = useState("");
+  const [threadsDrawerOpen, setThreadsDrawerOpen] = useState(false);
+  const [threadTarget, setThreadTarget] = useState<{
+    measure: number;
+    staff?: string | null;
+  } | null>(null);
   const loading = loadedKey !== fetchKey;
+  const threadsLoading = threadsLoadedKey !== fetchKey;
 
   const activeBranches = useMemo(
     () => branches.filter((b) => !b.archived),
@@ -144,6 +162,43 @@ export default function ScoreView({
       active = false;
     };
   }, [projectId, commitHash, fetchKey, initialCompareHash]);
+
+  // Load bar-pinned review threads for this commit.
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const res = await apiFetch<ListThreadsResponse>(
+          `/api/projects/${projectId}/threads?commitHash=${encodeURIComponent(commitHash)}&status=all`,
+        );
+        if (active) {
+          setThreads(res.threads);
+          setOpenThreadsByMeasure(res.openCountByMeasure);
+          setThreadsLoadedKey(fetchKey);
+        }
+      } catch {
+        if (active) {
+          setThreads([]);
+          setOpenThreadsByMeasure({});
+          setThreadsLoadedKey(fetchKey);
+        }
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [projectId, commitHash, fetchKey]);
+
+  const openThreadTotal = useMemo(
+    () => threads.filter((t) => t.status === "open").length,
+    [threads],
+  );
+
+  const handleOpenMeasureThread = (info: { part: string; measure: number }) => {
+    setSelectedMeasure(info);
+    setThreadTarget({ measure: info.measure, staff: info.part });
+    setThreadsDrawerOpen(true);
+  };
 
   // Lazily load all commits across active drafts when the user opens "Compare with another".
   useEffect(() => {
@@ -407,6 +462,33 @@ export default function ScoreView({
           >
             ← History
           </button>
+          <div className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => {
+                setThreadTarget(
+                  selectedMeasure
+                    ? {
+                        measure: selectedMeasure.measure,
+                        staff: selectedMeasure.part,
+                      }
+                    : null,
+                );
+                setThreadsDrawerOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-3 py-1.5 text-sm font-medium text-secondary hover:border-secondary"
+            >
+              <span>Comments</span>
+              <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">
+                {openThreadTotal}
+              </span>
+            </button>
+            <HelpTip
+              label="How bar-pinned comments work"
+              title="Bar-pinned comments"
+              content="Click any bar or staff on the sheet music—or click a numbered pin badge—to open or start a thread pinned to that bar. Type @username to mention collaborators."
+            />
+          </div>
           {hasRole(role, "editor") && (
             <button
               type="button"
@@ -459,6 +541,11 @@ export default function ScoreView({
                 Compare with another
               </button>
             </div>
+            <HelpTip
+              label="How version comparison works"
+              title="Compare with another"
+              content="Compare this version against any earlier or parallel saved version across any active draft—not just its immediate parent."
+            />
             {isDiffView && diffData && activeBaseHash && !diffLoading && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {canVisualDiff && (
@@ -644,6 +731,27 @@ export default function ScoreView({
                   ))}
                 </div>
 
+                {visibleDiffChanges.length > 0 && (
+                  <SemanticDiffSummary
+                    changes={visibleDiffChanges}
+                    onJumpToMeasureRange={
+                      canVisualDiff
+                        ? (from, to) => {
+                            const match = measureRangesOnly.find(
+                              (r) =>
+                                r.from !== null &&
+                                r.to !== null &&
+                                r.from <= from &&
+                                r.to >= to,
+                            );
+                            setFocusedRangeId(match?.id ?? "all");
+                            setDiffDisplay("split");
+                          }
+                        : undefined
+                    }
+                  />
+                )}
+
                 {diffDisplay === "text" ? (
                   <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white">
                     <div className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--surface-2)] px-4 py-2 text-xs">
@@ -738,6 +846,11 @@ export default function ScoreView({
                             Side-by-side
                           </button>
                         </div>
+                        <HelpTip
+                          label="How side-by-side diff works"
+                          title="Side-by-side comparison"
+                          content="View the previous version (red markings) and this version (green markings) next to each other, each with independent playback, looping, and part mixing."
+                        />
                         <span className="text-[11px] text-[var(--ink-3)]">
                           {diffSide === "before"
                             ? `Viewing ${viewMode === "compare" ? "compared" : "previous"} version (removed & edited markings in red)`
@@ -781,6 +894,8 @@ export default function ScoreView({
                               compact
                               selectedMeasure={selectedMeasure}
                               onSelectMeasure={setSelectedMeasure}
+                              threadCountsByMeasure={openThreadsByMeasure}
+                              onOpenMeasureThread={handleOpenMeasureThread}
                             />
                           </div>
                           <div className="space-y-1.5">
@@ -816,6 +931,8 @@ export default function ScoreView({
                               compact
                               selectedMeasure={selectedMeasure}
                               onSelectMeasure={setSelectedMeasure}
+                              threadCountsByMeasure={openThreadsByMeasure}
+                              onOpenMeasureThread={handleOpenMeasureThread}
                             />
                           </div>
                         </div>
@@ -868,6 +985,8 @@ export default function ScoreView({
                           }
                           selectedMeasure={selectedMeasure}
                           onSelectMeasure={setSelectedMeasure}
+                          threadCountsByMeasure={openThreadsByMeasure}
+                          onOpenMeasureThread={handleOpenMeasureThread}
                         />
                       )}
                     </div>
@@ -939,7 +1058,7 @@ export default function ScoreView({
           ) : musicXmlFile ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-[var(--ink-2)]">
-                <span>Click any bar to jump playback there.</span>
+                <span>Click any bar or staff to seek playback and open bar-pinned comments.</span>
                 {selectedMeasure && (
                   <button
                     type="button"
@@ -959,6 +1078,8 @@ export default function ScoreView({
                 mscxUrl={mscxUrl}
                 selectedMeasure={selectedMeasure}
                 onSelectMeasure={setSelectedMeasure}
+                threadCountsByMeasure={openThreadsByMeasure}
+                onOpenMeasureThread={handleOpenMeasureThread}
               />
             </div>
           ) : (
@@ -1121,6 +1242,23 @@ export default function ScoreView({
           </div>
         </aside>
       </div>
+
+      <ThreadReviewDrawer
+        open={threadsDrawerOpen}
+        onClose={() => setThreadsDrawerOpen(false)}
+        projectId={projectId}
+        role={role}
+        commitHash={commit.hash}
+        targetMeasure={threadTarget}
+        onClearTargetMeasure={() => setThreadTarget(null)}
+        threads={threads}
+        loading={threadsLoading}
+        onThreadsUpdated={(next) => {
+          setThreads(next.threads);
+          setOpenThreadsByMeasure(next.openCountByMeasure);
+        }}
+        onToast={onToast}
+      />
     </div>
   );
 }

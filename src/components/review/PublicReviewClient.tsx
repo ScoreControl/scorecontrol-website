@@ -9,6 +9,7 @@ import { displayBranch, formatBasis } from "@/lib/ui/copy";
 import { fmtShortDate } from "@/lib/ui/format";
 import { groupChangesByMeasureRange } from "@/lib/ui/diffRanges";
 import ScoreLayerDiffSection from "@/components/workspace/ScoreLayerDiffSection";
+import SemanticDiffSummary from "@/components/workspace/SemanticDiffSummary";
 import EngravingLoader from "@/components/ui/EngravingLoader";
 
 const ScoreSheetViewer = dynamic(
@@ -30,6 +31,10 @@ export default function PublicReviewClient({
   const [signupPromptAction, setSignupPromptAction] = useState<
     "comment" | "save" | null
   >(null);
+  const [clickedMeasure, setClickedMeasure] = useState<{
+    part: string;
+    measure: number;
+  } | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -208,7 +213,10 @@ export default function PublicReviewClient({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => setSignupPromptAction("comment")}
+              onClick={() => {
+                setClickedMeasure(null);
+                setSignupPromptAction("comment");
+              }}
               className="rounded-lg border border-[var(--line)] bg-white px-3.5 py-2 text-xs font-semibold text-secondary transition hover:border-primary"
             >
               Add Comment
@@ -281,6 +289,10 @@ export default function PublicReviewClient({
             highlightTone="added"
             diffChanges={viewMode === "diff" && hasDiff ? changes : undefined}
             diffSide="after"
+            onOpenMeasureThread={(info) => {
+              setClickedMeasure(info);
+              setSignupPromptAction("comment");
+            }}
           />
         ) : (
           <div className="rounded-xl border border-[var(--line)] bg-white p-8 text-center text-sm text-[var(--ink-2)]">
@@ -302,6 +314,10 @@ export default function PublicReviewClient({
                 {changedMeasures.size === 1 ? "bar" : "bars"}
               </h2>
             </div>
+          </div>
+
+          <div className="mt-4">
+            <SemanticDiffSummary changes={changes} />
           </div>
 
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -360,7 +376,9 @@ export default function PublicReviewClient({
               className="mt-1 text-lg font-semibold text-[var(--ink)]"
             >
               {signupPromptAction === "comment"
-                ? "Sign up to leave review feedback"
+                ? clickedMeasure
+                  ? `Sign up to comment on Bar ${clickedMeasure.measure}${clickedMeasure.part && clickedMeasure.part !== "Score" ? ` (${clickedMeasure.part})` : ""}`
+                  : "Sign up to leave bar-pinned review comments"
                 : "Sign up to save a new version"}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[var(--ink-2)]">

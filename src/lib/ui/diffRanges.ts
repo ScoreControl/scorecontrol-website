@@ -1,5 +1,6 @@
 import type { PullConflict, ScoreChange } from "./api";
 import { displayBranch, formatLayer } from "./copy";
+import { clusterSemanticDiffs } from "./semanticDiff";
 
 export type MeasureRangeGroup = {
   id: string;
@@ -100,7 +101,7 @@ export function groupChangesByMeasureRange(
   return groups;
 }
 
-/** Formats grouped score changes into a unified-diff plain text block. */
+/** Formats grouped score changes into a unified-diff plain text block with semantic musical highlights. */
 export function formatDiffAsText(
   groups: MeasureRangeGroup[],
   header?: { fromLabel: string; toLabel: string },
@@ -114,6 +115,16 @@ export function formatDiffAsText(
   if (groups.length === 0) {
     lines.push("(No musical differences detected)");
     return lines.join("\n");
+  }
+  const allChanges = groups.flatMap((g) => g.changes);
+  const { semanticGroups } = clusterSemanticDiffs(allChanges);
+  if (semanticGroups.length > 0) {
+    lines.push("Musical Summary:");
+    for (const sg of semanticGroups) {
+      lines.push(`  • [${sg.badge}] ${sg.title}`);
+      if (sg.detail) lines.push(`      ${sg.detail}`);
+    }
+    lines.push("");
   }
   for (const g of groups) {
     const partSuffix = g.parts.length > 0 ? ` · ${g.parts.join(", ")}` : "";
