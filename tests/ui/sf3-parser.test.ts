@@ -2,6 +2,7 @@ import { openSync, fstatSync, readSync, closeSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
+  coalesceSampleRanges,
   findPreset,
   matchZonesForNote,
   parseSf3LayoutFromHead,
@@ -65,5 +66,24 @@ describe("MS Basic.sf3 SoundFont parser", () => {
     const magic = readFileSlice(SF3_PATH, startByte, 4);
     expect(Buffer.from(magic.bytes).toString("ascii")).toBe("OggS");
     expect(endByteInclusive).toBeGreaterThan(startByte);
+  });
+
+  it("coalesces contiguous and nearby sample byte ranges into fewer HTTP Range requests", () => {
+    const batches = coalesceSampleRanges(
+      [
+        { sampleId: 3, startByte: 100_000, endByteInclusive: 119_999 },
+        { sampleId: 1, startByte: 10_000, endByteInclusive: 19_999 },
+        { sampleId: 2, startByte: 20_000, endByteInclusive: 34_999 }, // contiguous with #1
+        { sampleId: 4, startByte: 125_000, endByteInclusive: 139_999 }, // 5 KB gap from #3
+      ],
+      16 * 1024,
+      512 * 1024,
+    );
+
+    expect(batches).toHaveLength(2);
+    expect(batches[0]).toMatchObject({ startByte: 10_000, endByteInclusive: 34_999 });
+    expect(batches[0].items.map((i) => i.sampleId)).toEqual([1, 2]);
+    expect(batches[1]).toMatchObject({ startByte: 100_000, endByteInclusive: 139_999 });
+    expect(batches[1].items.map((i) => i.sampleId)).toEqual([3, 4]);
   });
 });

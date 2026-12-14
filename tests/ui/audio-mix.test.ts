@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { computeSf3PeakGain } from "@/lib/ui/scoreAudio";
 import {
   buildPartMixConfigs,
   computeChangedBarsLoopRange,
@@ -245,5 +246,19 @@ describe("arrangement-matched audio mix configuration", () => {
       program: 115,
       presetLabel: "Woodblock",
     });
+  });
+
+  it("calibrates MS Basic SF3 peak gain with FluidSynth 0.4 attenuation to match Web Audio loudness", () => {
+    // Piano (350 cB) and Choir Aahs (140 cB) in MS Basic.sf3 should be audible at Web-Audio-comparable levels
+    // while preserving relative attenuation ordering between presets.
+    const pianoGain = computeSf3PeakGain(0.72, 350);
+    const choirGain = computeSf3PeakGain(0.72, 140);
+    const trumpetGain = computeSf3PeakGain(0.72, 0);
+
+    expect(pianoGain).toBeGreaterThan(0.18);
+    expect(choirGain).toBeGreaterThan(pianoGain);
+    expect(trumpetGain).toBeGreaterThan(choirGain);
+    expect(trumpetGain).toBeLessThanOrEqual(1.35);
+    expect(computeSf3PeakGain(0, 0)).toBe(0);
   });
 });

@@ -7,6 +7,7 @@ import {
   extractPlaybackEvents,
   ScorePlayer,
   type PlaybackState,
+  type SoundEngine,
 } from "@/lib/ui/scoreAudio";
 import {
   buildPartMixConfigs,
@@ -308,6 +309,7 @@ export default function ScoreSheetViewer({
   const [playProgress, setPlayProgress] = useState(0);
   const [partMix, setPartMix] = useState<PartMixConfig[]>([]);
   const [mixerOpen, setMixerOpen] = useState(false);
+  const [soundEngine, setSoundEngine] = useState<SoundEngine>("ms-basic");
   const [loopEnabled, setLoopEnabled] = useState(Boolean(defaultLoopRange));
   const [loopFrom, setLoopFrom] = useState<number>(defaultLoopRange?.from ?? 1);
   const [loopTo, setLoopTo] = useState<number>(defaultLoopRange?.to ?? 1);
@@ -641,6 +643,7 @@ export default function ScoreSheetViewer({
           volume: parsedAudioSettings?.masterVolume,
           muted: parsedAudioSettings?.masterMuted,
         });
+        playerRef.current?.prefetchSoundFont();
         setPartMix(initialMix);
         setHasAudio(extracted.events.length > 0);
         setSheetVersion((v) => v + 1);
@@ -691,6 +694,10 @@ export default function ScoreSheetViewer({
       playerRef.current?.setPartMix(effectivePartMix);
     }
   }, [effectivePartMix]);
+
+  useEffect(() => {
+    playerRef.current?.setSoundEngine(soundEngine);
+  }, [soundEngine]);
 
   const changedLoopRange = useMemo(
     () => computeChangedBarsLoopRange(highlightSet),
@@ -1043,6 +1050,17 @@ export default function ScoreSheetViewer({
                 >
                   ⏸ Pause
                 </button>
+              ) : playState === "loading" ? (
+                <button
+                  type="button"
+                  onClick={() => playerRef.current?.pause()}
+                  aria-busy="true"
+                  aria-label="Loading soundfont"
+                  className="inline-flex items-center gap-1 rounded bg-secondary/80 px-2 py-0.5 text-[11px] font-semibold text-white"
+                >
+                  <span className="inline-block h-2.5 w-2.5 animate-spin rounded-full border-[1.5px] border-white border-t-transparent" />
+                  Loading…
+                </button>
               ) : (
                 <button
                   type="button"
@@ -1197,14 +1215,51 @@ export default function ScoreSheetViewer({
             <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--ink-2)]">
               Part Mixer (Solo / Mute / Volume)
             </span>
-            <a
-              href={MS_BASIC_LICENSE_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[11px] text-[var(--ink-3)] hover:text-secondary hover:underline"
-            >
-              Audio: MS Basic SoundFont (MIT License)
-            </a>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <div
+                role="group"
+                aria-label="Playback sound engine"
+                className="inline-flex items-center gap-1"
+              >
+                <span className="text-[11px] text-[var(--ink-3)]">Sound:</span>
+                <div className="inline-flex overflow-hidden rounded border border-[var(--line)] bg-white text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setSoundEngine("ms-basic")}
+                    aria-pressed={soundEngine === "ms-basic"}
+                    className={`px-2 py-0.5 font-medium transition ${
+                      soundEngine === "ms-basic"
+                        ? "bg-secondary font-semibold text-white"
+                        : "text-[var(--ink-2)] hover:bg-[var(--surface-2)]"
+                    }`}
+                  >
+                    MS Basic
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSoundEngine("web-audio")}
+                    aria-pressed={soundEngine === "web-audio"}
+                    className={`border-l border-[var(--line)] px-2 py-0.5 font-medium transition ${
+                      soundEngine === "web-audio"
+                        ? "bg-secondary font-semibold text-white"
+                        : "text-[var(--ink-2)] hover:bg-[var(--surface-2)]"
+                    }`}
+                  >
+                    Web Audio
+                  </button>
+                </div>
+              </div>
+              {soundEngine === "ms-basic" && (
+                <a
+                  href={MS_BASIC_LICENSE_URL}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[11px] text-[var(--ink-3)] hover:text-secondary hover:underline"
+                >
+                  MS Basic SoundFont (MIT License)
+                </a>
+              )}
+            </div>
           </div>
           <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {effectivePartMix.map((part) => (

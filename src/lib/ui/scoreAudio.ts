@@ -4,7 +4,12 @@ import {
   type BarLoopRange,
   type PartMixConfig,
 } from "./audioMix";
-import { getSharedSoundFontBank } from "./sf3Parser";
+import {
+  getSharedSoundFontBank,
+  type NoteSampleRequest,
+} from "./sf3Parser";
+
+export type SoundEngine = "ms-basic" | "web-audio";
 
 export type PlaybackEvent = {
   measureNumber: number;
@@ -16,7 +21,23 @@ export type PlaybackEvent = {
   staffIndex: number;
 };
 
-export type PlaybackState = "idle" | "playing" | "paused";
+export type PlaybackState = "idle" | "loading" | "playing" | "paused";
+
+/**
+ * Compute linear peak gain for a SoundFont 2/3 sample zone using FluidSynth's
+ * 0.4 centibel attenuation factor (matching MuseScore's MS Basic.sf3 calibration)
+ * and raising overall SoundFont level to match the Web Audio synth while preserving
+ * relative inter-instrument and mixer part balances.
+ */
+export function computeSf3PeakGain(
+  velocity: number,
+  attenuationCb: number,
+): number {
+  const safeVel = Math.max(0, Math.min(1, velocity));
+  const safeAtten = Math.max(0, attenuationCb);
+  const attenGain = Math.pow(10, -(safeAtten * 0.4) / 200);
+  return Math.min(1.35, 1.45 * safeVel * attenGain);
+}
 
 // Only one ScorePlayer plays at a time so comparing Base vs. Source or Ours vs. Theirs never overlaps.
 let pauseActivePlayer: (() => void) | null = null;
@@ -188,6 +209,7 @@ export class ScorePlayer {
   private masterVolume = 0.7;
   private masterMuted = false;
   private loopRange: BarLoopRange | null = null;
+  private soundEngine: SoundEngine = "ms-basic";
 
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
@@ -195,6 +217,7 @@ export class ScorePlayer {
   private activeNodes: AudioNode[] = [];
 
   private state: PlaybackState = "idle";
+  private playRequestId = 0;
   private startedAtCtxSec = 0;
   private offsetSec = 0;
   private nextEventIdx = 0;
@@ -248,6 +271,44 @@ export class ScorePlayer {
 
   setLoopRange(range: BarLoopRange | null) {
     this.loopRange = range;
+  }
+
+  getSoundEngine(): SoundEngine {
+    return this.soundEngine;
+  }
+
+  setSoundEngine(engine: SoundEngine) {
+    if (this.soundEngine === engine) return;
+    this.soundEngine = engine;
+    if (engine === "ms-basic" && this.events.length > 0) {
+      this.prefetchSoundFont();
+    }
+    if (this.state === "loading" && engine === "web-audio") {
+      this.playRequestId += 1;
+      const ctx = this.ensureContext();
+      this.startPlaybackLoop(ctx);
+      return;
+    }
+    if (this.state === "playing") {
+      if (engine === "ms-basic") {
+        // Re-enter play() from current offset so MS Basic samples buffer before sounding.
+        this.pause();
+        this.play();
+      } else {
+        this.silenceActiveNodes();
+      }
+    }
+  }
+
+  /**
+   * Eagerly prefetch the MS Basic.sf3 index and raw Ogg Vorbis sample bytes for this score
+   * before the user clicks Play (requires no AudioContext).
+   */
+  prefetchSoundFont() {
+    if (this.soundEngine !== "ms-basic" || this.events.length === 0) return;
+    const reqs = this.collectSampleRequests(0, 96);
+    if (reqs.length === 0) return;
+    void getSharedSoundFontBank().prefetchNotesRaw(reqs);
   }
 
   hasAudio(): boolean {
@@ -348,67 +409,74 @@ export class ScorePlayer {
     const midiNote = ev.midi ?? 38; // GM acoustic snare fallback for unpitched percussion
     const velocity127 = Math.max(20, Math.min(127, Math.round(ev.velocity * 127)));
 
-    // 1. Try real MuseScore MS Basic.sf3 SoundFont sample playback first
-    const sfMatches = getSharedSoundFontBank().resolveForPlayback(
-      ctx,
-      bank,
-      program,
-      midiNote,
-      velocity127,
-    );
+    // 1. Try real MuseScore MS Basic.sf3 SoundFont sample playback when MS Basic is selected
+    if (this.soundEngine === "ms-basic") {
+      const sfBank = getSharedSoundFontBank();
+      const sfMatches = sfBank.resolveForPlayback(
+        ctx,
+        bank,
+        program,
+        midiNote,
+        velocity127,
+      );
 
-    if (sfMatches && sfMatches.length > 0) {
-      const dur = Math.min(ev.durationSec, 8);
-      for (const { buffer, zone, sample } of sfMatches) {
-        const src = ctx.createBufferSource();
-        src.buffer = buffer;
+      if (sfMatches && sfMatches.length > 0) {
+        const dur = Math.min(ev.durationSec, 8);
+        for (const { buffer, zone, sample } of sfMatches) {
+          const src = ctx.createBufferSource();
+          src.buffer = buffer;
 
-        const semitones =
-          midiNote -
-          zone.rootKey +
-          zone.coarseTune +
-          zone.fineTune / 100;
-        src.playbackRate.setValueAtTime(Math.pow(2, semitones / 12), start);
+          const semitones =
+            midiNote -
+            zone.rootKey +
+            zone.coarseTune +
+            zone.fineTune / 100;
+          src.playbackRate.setValueAtTime(Math.pow(2, semitones / 12), start);
 
-        const shouldLoop =
-          (zone.sampleModes === 1 || zone.sampleModes === 3) &&
-          sample.loopEnd > sample.loopStart &&
-          sample.sampleRate > 0;
-        if (shouldLoop) {
-          src.loop = true;
-          src.loopStart = sample.loopStart / sample.sampleRate;
-          src.loopEnd = Math.min(
-            buffer.duration,
-            sample.loopEnd / sample.sampleRate,
-          );
+          const shouldLoop =
+            (zone.sampleModes === 1 || zone.sampleModes === 3) &&
+            sample.loopEnd > sample.loopStart &&
+            sample.sampleRate > 0;
+          if (shouldLoop) {
+            src.loop = true;
+            src.loopStart = sample.loopStart / sample.sampleRate;
+            src.loopEnd = Math.min(
+              buffer.duration,
+              sample.loopEnd / sample.sampleRate,
+            );
+          }
+
+          const env = ctx.createGain();
+          const peakGain = computeSf3PeakGain(ev.velocity, zone.attenuationCb);
+          const release = Math.min(zone.releaseSec, 0.45);
+          const stopAt = start + dur + release;
+
+          env.gain.setValueAtTime(0.0005, start);
+          env.gain.linearRampToValueAtTime(peakGain, start + 0.012);
+          env.gain.setValueAtTime(peakGain * 0.9, start + Math.max(0.02, dur));
+          env.gain.exponentialRampToValueAtTime(0.0005, stopAt);
+
+          src.connect(env);
+          env.connect(partBus);
+          src.start(start);
+          src.stop(stopAt + 0.02);
+
+          this.activeNodes.push(src, env);
+          src.onended = () => {
+            src.disconnect();
+            env.disconnect();
+          };
         }
-
-        const env = ctx.createGain();
-        const attenGain = Math.pow(10, -zone.attenuationCb / 200);
-        const peakGain = Math.min(0.85, 0.45 * ev.velocity * attenGain);
-        const release = Math.min(zone.releaseSec, 0.45);
-        const stopAt = start + dur + release;
-
-        env.gain.setValueAtTime(0.0005, start);
-        env.gain.linearRampToValueAtTime(peakGain, start + 0.012);
-        env.gain.setValueAtTime(peakGain * 0.9, start + Math.max(0.02, dur));
-        env.gain.exponentialRampToValueAtTime(0.0005, stopAt);
-
-        src.connect(env);
-        env.connect(partBus);
-        src.start(start);
-        src.stop(stopAt + 0.02);
-
-        this.activeNodes.push(src, env);
-        src.onended = () => {
-          src.disconnect();
-          env.disconnect();
-        };
+        return;
       }
-      return;
+
+      // Never fall back to Web Audio synth while MS Basic is active and available.
+      if (!sfBank.isUnavailable()) {
+        return;
+      }
     }
 
-    // 2. Seamless timbre-matched Web Audio synth fallback (while SF3 samples stream or if codec unsupported)
+    // 2. Web Audio oscillator synth (selected explicitly, or fallback if browser cannot decode SF3)
     if (ev.midi === null) {
       const osc = ctx.createOscillator();
       const env = ctx.createGain();
@@ -551,40 +619,31 @@ export class ScorePlayer {
 
   private readonly pauseSelf = () => this.pause();
 
-  private preloadVisibleSoundFontSamples(ctx: AudioContext) {
-    const bank = getSharedSoundFontBank();
-    const seen = new Set<string>();
-    const reqs: Array<{ bank: number; program: number; midi: number }> = [];
+  private collectSampleRequests(
+    fromSec: number,
+    limit: number,
+    skipKeys?: Set<string>,
+  ): NoteSampleRequest[] {
+    const seen = skipKeys ?? new Set<string>();
+    const reqs: NoteSampleRequest[] = [];
     for (const ev of this.events) {
+      if (ev.timeSec < fromSec - 0.01) continue;
       const cfg = this.partMix[ev.partIndex];
       const b = cfg?.bank ?? (ev.midi === null ? 128 : 0);
       const p = cfg?.program ?? 0;
       const m = ev.midi ?? 38;
-      const key = `${b}:${p}:${m}`;
+      const vel = Math.max(20, Math.min(127, Math.round(ev.velocity * 127)));
+      const key = `${b}:${p}:${m}:${vel}`;
       if (!seen.has(key)) {
         seen.add(key);
-        reqs.push({ bank: b, program: p, midi: m });
+        reqs.push({ bank: b, program: p, midi: m, velocity127: vel });
       }
-      if (reqs.length >= 64) break;
+      if (reqs.length >= limit) break;
     }
-    void bank.preloadNotes(ctx, reqs);
+    return reqs;
   }
 
-  play() {
-    if (!this.hasAudio()) return;
-    if (pauseActivePlayer && pauseActivePlayer !== this.pauseSelf) {
-      pauseActivePlayer();
-    }
-    pauseActivePlayer = this.pauseSelf;
-
-    const ctx = this.ensureContext();
-    this.preloadVisibleSoundFontSamples(ctx);
-
-    const loop = this.getLoopBoundsSec();
-    if (loop && (this.offsetSec < loop.startSec || this.offsetSec >= loop.endSec)) {
-      this.offsetSec = loop.startSec;
-    }
-
+  private startPlaybackLoop(ctx: AudioContext) {
     this.startedAtCtxSec = ctx.currentTime;
     this.state = "playing";
     this.seekIndexToOffset(this.offsetSec);
@@ -595,7 +654,74 @@ export class ScorePlayer {
     this.tickTimer = setInterval(() => this.pump(), 60);
   }
 
+  play() {
+    if (!this.hasAudio()) return;
+    if (pauseActivePlayer && pauseActivePlayer !== this.pauseSelf) {
+      pauseActivePlayer();
+    }
+    pauseActivePlayer = this.pauseSelf;
+
+    const ctx = this.ensureContext();
+    const loop = this.getLoopBoundsSec();
+    if (loop && (this.offsetSec < loop.startSec || this.offsetSec >= loop.endSec)) {
+      this.offsetSec = loop.startSec;
+    }
+
+    if (this.soundEngine === "web-audio") {
+      this.playRequestId += 1;
+      this.startPlaybackLoop(ctx);
+      return;
+    }
+
+    // MS Basic mode: buffer until upcoming SoundFont samples are decoded so Web Audio never plays first.
+    const sfBank = getSharedSoundFontBank();
+    const seen = new Set<string>();
+    const priorityReqs = this.collectSampleRequests(this.offsetSec, 32, seen);
+    const remainingReqs = this.collectSampleRequests(0, 96, seen);
+
+    if (sfBank.isUnavailable() || sfBank.areNotesDecoded(priorityReqs)) {
+      if (remainingReqs.length > 0 && !sfBank.isUnavailable()) {
+        void sfBank.preloadNotes(ctx, remainingReqs);
+      }
+      this.playRequestId += 1;
+      this.startPlaybackLoop(ctx);
+      return;
+    }
+
+    const reqId = ++this.playRequestId;
+    this.state = "loading";
+    this.onUpdate({
+      state: "loading",
+      currentMeasure: this.currentMeasureAt(this.offsetSec),
+      progress: this.totalSec > 0 ? Math.min(1, this.offsetSec / this.totalSec) : 0,
+    });
+
+    void sfBank.preloadNotes(ctx, priorityReqs).then(() => {
+      if (
+        reqId !== this.playRequestId ||
+        this.state !== "loading" ||
+        this.soundEngine !== "ms-basic"
+      ) {
+        return;
+      }
+      if (remainingReqs.length > 0 && !sfBank.isUnavailable()) {
+        void sfBank.preloadNotes(ctx, remainingReqs);
+      }
+      this.startPlaybackLoop(ctx);
+    });
+  }
+
   pause() {
+    if (this.state === "loading") {
+      this.playRequestId += 1;
+      this.state = "paused";
+      this.onUpdate({
+        state: "paused",
+        currentMeasure: this.currentMeasureAt(this.offsetSec),
+        progress: this.totalSec > 0 ? Math.min(1, this.offsetSec / this.totalSec) : 0,
+      });
+      return;
+    }
     if (this.state !== "playing") return;
     if (this.ctx) {
       this.offsetSec = Math.max(
@@ -617,6 +743,7 @@ export class ScorePlayer {
   }
 
   stop() {
+    this.playRequestId += 1;
     if (this.tickTimer) {
       clearInterval(this.tickTimer);
       this.tickTimer = null;
@@ -632,7 +759,8 @@ export class ScorePlayer {
   seekToMeasure(measureNumber: number) {
     const targetSec = this.measureTimes.get(measureNumber);
     if (targetSec === undefined) return;
-    const wasPlaying = this.state === "playing";
+    const wasPlaying = this.state === "playing" || this.state === "loading";
+    this.playRequestId += 1;
     if (this.tickTimer) {
       clearInterval(this.tickTimer);
       this.tickTimer = null;

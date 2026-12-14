@@ -523,19 +523,76 @@ export function sampleByteRange(
 }
 
 /**
+ * Coalesce sorted sample byte ranges into fewer HTTP Range requests when samples
+ * are contiguous or separated by a small gap (<= maxGapBytes), up to maxChunkBytes.
+ */
+export function coalesceSampleRanges(
+  items: Array<{ sampleId: number; startByte: number; endByteInclusive: number }>,
+  maxGapBytes = 16 * 1024,
+  maxChunkBytes = 512 * 1024,
+): Array<{
+  startByte: number;
+  endByteInclusive: number;
+  items: Array<{ sampleId: number; startByte: number; endByteInclusive: number }>;
+}> {
+  if (items.length === 0) return [];
+  const sorted = [...items].sort((a, b) => a.startByte - b.startByte);
+  const batches: Array<{
+    startByte: number;
+    endByteInclusive: number;
+    items: Array<{ sampleId: number; startByte: number; endByteInclusive: number }>;
+  }> = [];
+
+  for (const item of sorted) {
+    const prev = batches[batches.length - 1];
+    if (
+      prev &&
+      item.startByte <= prev.endByteInclusive + 1 + maxGapBytes &&
+      Math.max(prev.endByteInclusive, item.endByteInclusive) - prev.startByte + 1 <=
+        maxChunkBytes
+    ) {
+      prev.endByteInclusive = Math.max(prev.endByteInclusive, item.endByteInclusive);
+      prev.items.push(item);
+    } else {
+      batches.push({
+        startByte: item.startByte,
+        endByteInclusive: item.endByteInclusive,
+        items: [item],
+      });
+    }
+  }
+  return batches;
+}
+
+export type NoteSampleRequest = {
+  bank: number;
+  program: number;
+  midi: number;
+  velocity127?: number;
+};
+
+/**
  * Browser-side lazy SoundFont bank backed by HTTP Range requests against `/soundfonts/MS Basic.sf3`.
- * Decoded AudioBuffers are cached in memory across the session.
+ * Raw sample slices and decoded AudioBuffers are cached in memory across the session.
  */
 export class SoundFontBank {
   private url: string;
   private indexPromise: Promise<Sf3Index | null> | null = null;
   private index: Sf3Index | null = null;
+  private rawSampleCache = new Map<number, Promise<Uint8Array | null>>();
   private sampleCache = new Map<number, Promise<AudioBuffer | null>>();
   private decodedCache = new Map<number, AudioBuffer>();
   private fullFileCache: Promise<ArrayBuffer | null> | null = null;
+  private decodeSupported = true;
+  private indexFailed = false;
 
   constructor(url = MS_BASIC_SOUNDFONT_URL) {
     this.url = url;
+  }
+
+  /** True if the SoundFont could not be fetched or the browser cannot decode its audio codec. */
+  isUnavailable(): boolean {
+    return this.indexFailed || !this.decodeSupported;
   }
 
   private async fetchRange(
@@ -591,8 +648,11 @@ export class SoundFontBank {
           );
           const idx = parseSf3Pdta(pdtaBytes, layout);
           this.index = idx;
+          this.indexFailed = false;
           return idx;
         } catch {
+          this.indexFailed = true;
+          this.indexPromise = null;
           return null;
         }
       })();
@@ -600,26 +660,115 @@ export class SoundFontBank {
     return this.indexPromise;
   }
 
-  /**
-   * Preload only the samples needed for a set of `(bank, program, midiNotes)` pairs.
-   */
-  async preloadNotes(
-    ctx: AudioContext,
-    requests: Array<{ bank: number; program: number; midi: number }>,
-  ): Promise<void> {
-    const idx = await this.ensureIndex();
-    if (!idx) return;
-    const neededSampleIds = new Set<number>();
+  private collectNeededSampleIds(
+    idx: Sf3Index,
+    requests: NoteSampleRequest[],
+  ): number[] {
+    const needed = new Set<number>();
     for (const req of requests) {
       const preset = findPreset(idx, req.bank, req.program);
       if (!preset) continue;
-      for (const z of matchZonesForNote(preset, req.midi, 90)) {
-        neededSampleIds.add(z.sampleId);
+      for (const z of matchZonesForNote(preset, req.midi, req.velocity127 ?? 91)) {
+        needed.add(z.sampleId);
       }
     }
+    return Array.from(needed);
+  }
+
+  /**
+   * Synchronously check whether all samples for the given notes are already decoded in memory.
+   */
+  areNotesDecoded(requests: NoteSampleRequest[]): boolean {
+    if (!this.index) return false;
+    const ids = this.collectNeededSampleIds(this.index, requests);
+    for (const id of ids) {
+      const sample = this.index.samples[id];
+      if (!sample || sample.end <= sample.start) continue;
+      if (!this.decodedCache.has(id)) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Fetch raw sample byte slices for multiple sampleIds using coalesced HTTP Range requests.
+   * Safe to call before any AudioContext exists (e.g. as soon as a score renders).
+   */
+  private async fetchRawSamplesBatched(
+    idx: Sf3Index,
+    sampleIds: number[],
+  ): Promise<void> {
+    const missing: Array<{
+      sampleId: number;
+      startByte: number;
+      endByteInclusive: number;
+    }> = [];
+
+    for (const sid of sampleIds) {
+      if (this.rawSampleCache.has(sid) || this.decodedCache.has(sid)) continue;
+      const sample = idx.samples[sid];
+      if (!sample || sample.end <= sample.start) continue;
+      const { startByte, endByteInclusive } = sampleByteRange(idx.layout, sample);
+      missing.push({ sampleId: sid, startByte, endByteInclusive });
+    }
+
+    if (missing.length === 0) return;
+
+    const batches = coalesceSampleRanges(missing);
     await Promise.all(
-      Array.from(neededSampleIds).map((sid) => this.loadSample(ctx, idx, sid)),
+      batches.map((batch) => {
+        const batchPromise = this.readSlice(
+          batch.startByte,
+          batch.endByteInclusive,
+        ).catch(() => null);
+
+        for (const item of batch.items) {
+          const slicePromise = batchPromise.then((buf) => {
+            if (!buf) return null;
+            const relStart = item.startByte - batch.startByte;
+            const len = item.endByteInclusive - item.startByte + 1;
+            if (relStart < 0 || relStart + len > buf.byteLength) return null;
+            return buf.subarray(relStart, relStart + len);
+          });
+          this.rawSampleCache.set(item.sampleId, slicePromise);
+        }
+        return batchPromise;
+      }),
     );
+  }
+
+  /**
+   * Eagerly prefetch the SF3 index and raw sample bytes for a score before the user clicks Play.
+   * Does not require an AudioContext.
+   */
+  async prefetchNotesRaw(requests: NoteSampleRequest[]): Promise<void> {
+    const idx = await this.ensureIndex();
+    if (!idx) return;
+    const sampleIds = this.collectNeededSampleIds(idx, requests);
+    await this.fetchRawSamplesBatched(idx, sampleIds);
+  }
+
+  /**
+   * Preload and decode only the samples needed for a set of `(bank, program, midi)` pairs.
+   * Uses coalesced HTTP Range requests and reuses any already-prefetched raw bytes.
+   */
+  async preloadNotes(
+    ctx: AudioContext,
+    requests: NoteSampleRequest[],
+  ): Promise<boolean> {
+    const idx = await this.ensureIndex();
+    if (!idx) return false;
+    const sampleIds = this.collectNeededSampleIds(idx, requests);
+    if (sampleIds.length === 0) return true;
+
+    await this.fetchRawSamplesBatched(idx, sampleIds);
+    const decoded = await Promise.all(
+      sampleIds.map((sid) => this.loadSample(ctx, idx, sid)),
+    );
+    const anyDecoded = decoded.some((b) => b !== null);
+    if (!anyDecoded && sampleIds.length > 0 && this.decodedCache.size === 0) {
+      this.decodeSupported = false;
+    }
+    return anyDecoded;
   }
 
   private loadSample(
@@ -637,8 +786,14 @@ export class SoundFontBank {
 
     const promise = (async (): Promise<AudioBuffer | null> => {
       try {
-        const { startByte, endByteInclusive } = sampleByteRange(idx.layout, sample);
-        const raw = await this.readSlice(startByte, endByteInclusive);
+        let rawPromise = this.rawSampleCache.get(sampleId);
+        if (!rawPromise) {
+          const { startByte, endByteInclusive } = sampleByteRange(idx.layout, sample);
+          rawPromise = this.readSlice(startByte, endByteInclusive).catch(() => null);
+          this.rawSampleCache.set(sampleId, rawPromise);
+        }
+        const raw = await rawPromise;
+        if (!raw) return null;
 
         if (sample.isVorbis) {
           const copy = raw.buffer.slice(
