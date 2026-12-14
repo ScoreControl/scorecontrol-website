@@ -12,6 +12,7 @@ import {
   buildPartMixConfigs,
   computeChangedBarsLoopRange,
   parseAudioSettingsJson,
+  parseMscxPartIds,
   parseMusicXmlPartAudio,
   type BarLoopRange,
   type PartMixConfig,
@@ -237,6 +238,7 @@ export default function ScoreSheetViewer({
   blobUrl,
   musicXml,
   audioSettingsUrl,
+  mscxUrl,
   defaultSoloStaves,
   defaultLoopRange,
   highlightMeasures,
@@ -261,6 +263,8 @@ export default function ScoreSheetViewer({
   musicXml?: string;
   /** Optional URL to the commit's `audiosettings.json` for MuseScore SoundFont/mixer playback. */
   audioSettingsUrl?: string | null;
+  /** Optional URL to the commit's `.mscx` file to map unordered `audiosettings.json` partIds to score order. */
+  mscxUrl?: string | null;
   /** Optional 1-based staff numbers to solo initially (e.g. conflicting staff during merge resolution). */
   defaultSoloStaves?: number[];
   /** Optional initial bar-range loop (e.g. conflicting bar during merge resolution). */
@@ -603,13 +607,20 @@ export default function ScoreSheetViewer({
         );
 
         let parsedAudioSettings = null;
+        let mscxPartIds: string[] = [];
         if (audioSettingsUrl) {
           try {
-            const audioRes = await fetch(audioSettingsUrl, {
-              credentials: "same-origin",
-            });
+            const [audioRes, mscxRes] = await Promise.all([
+              fetch(audioSettingsUrl, { credentials: "same-origin" }),
+              mscxUrl
+                ? fetch(mscxUrl, { credentials: "same-origin" }).catch(() => null)
+                : Promise.resolve(null),
+            ]);
             if (audioRes.ok) {
               parsedAudioSettings = parseAudioSettingsJson(await audioRes.json());
+            }
+            if (mscxRes?.ok) {
+              mscxPartIds = parseMscxPartIds(await mscxRes.text());
             }
           } catch {
             parsedAudioSettings = null;
@@ -622,6 +633,7 @@ export default function ScoreSheetViewer({
           parts: extracted.parts,
           xmlAudio,
           audioSettings: parsedAudioSettings,
+          mscxPartIds,
         });
 
         playerRef.current?.load(extracted);
@@ -656,7 +668,7 @@ export default function ScoreSheetViewer({
         }
       }
     };
-  }, [projectId, sha256, blobUrl, musicXml, audioSettingsUrl, path, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
+  }, [projectId, sha256, blobUrl, musicXml, audioSettingsUrl, mscxUrl, path, compact, fallbackTitle, isExternallyBounded, fromMeasure, toMeasure]);
 
   const defaultSoloKey = defaultSoloStaves?.join(",") ?? "";
   // Keep player's live mixer gains in sync whenever the user toggles Solo/Mute/Volume or conflict soloing changes.

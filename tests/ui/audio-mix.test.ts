@@ -6,6 +6,7 @@ import {
   effectivePartGain,
   inferGmPresetFromName,
   parseAudioSettingsJson,
+  parseMscxPartIds,
   parseMusicXmlPartAudio,
 } from "@/lib/ui/audioMix";
 
@@ -139,5 +140,110 @@ describe("arrangement-matched audio mix configuration", () => {
   it("computes changed-bars loop range from highlighted measures", () => {
     expect(computeChangedBarsLoopRange(new Set([5, 3, 7]))).toEqual({ from: 3, to: 7 });
     expect(computeChangedBarsLoopRange(new Set())).toBeNull();
+  });
+
+  it("maps real MuseScore 4 unordered audiosettings.json (volumeDb, soloMuteState, metronome) via .mscx Part IDs", () => {
+    const audioSettings = parseAudioSettingsJson({
+      master: { balance: 0, volumeDb: 8 },
+      tracks: [
+        {
+          partId: "12",
+          instrumentId: "wood-blocks",
+          in: {
+            resourceMeta: {
+              attributes: {
+                presetBank: "0",
+                presetName: "Woodblock",
+                presetProgram: "115",
+                soundFontName: "MS Basic",
+              },
+            },
+          },
+          out: { balance: 0, volumeDb: 9.3 },
+          soloMuteState: { mute: false, solo: false },
+        },
+        {
+          partId: "999",
+          instrumentId: "metronome",
+          in: {},
+          out: { balance: 0, volumeDb: 0 },
+          soloMuteState: { mute: false, solo: false },
+        },
+        {
+          partId: "10",
+          instrumentId: "tenor",
+          in: {
+            resourceMeta: {
+              attributes: {
+                presetBank: "0",
+                presetName: "Grand Piano",
+                presetProgram: "0",
+                soundFontName: "MS Basic",
+              },
+            },
+          },
+          out: { balance: 0, volumeDb: 12 },
+          soloMuteState: { mute: false, solo: false },
+        },
+        {
+          partId: "1",
+          instrumentId: "alto",
+          in: {
+            resourceMeta: {
+              attributes: {
+                presetBank: "0",
+                presetName: "Grand Piano",
+                presetProgram: "0",
+                soundFontName: "MS Basic",
+              },
+            },
+          },
+          out: { balance: 0, volumeDb: 6 },
+          soloMuteState: { mute: true, solo: false },
+        },
+      ],
+    });
+
+    // Metronome track is filtered out
+    expect(audioSettings?.tracks).toHaveLength(3);
+
+    const mscxPartIds = parseMscxPartIds(
+      `<museScore><Score><Part id="1"></Part><Part id="10"></Part><Part id="12"></Part></Score></museScore>`,
+    );
+    expect(mscxPartIds).toEqual(["1", "10", "12"]);
+
+    const configs = buildPartMixConfigs({
+      parts: [
+        { partId: "P1", name: "Female Solo", staffNumbers: [1] },
+        { partId: "P2", name: "Male Solo", staffNumbers: [2] },
+        { partId: "P3", name: "Non-Beatbox", staffNumbers: [3] },
+      ],
+      audioSettings,
+      mscxPartIds,
+    });
+
+    // Vocal parts honor the user's Grand Piano (0:0) override + soloMuteState + relative +12 vs +6 dB mix
+    expect(configs[0]).toMatchObject({
+      name: "Female Solo",
+      bank: 0,
+      program: 0,
+      presetLabel: "Grand Piano",
+      muted: true,
+    });
+    expect(configs[1]).toMatchObject({
+      name: "Male Solo",
+      bank: 0,
+      program: 0,
+      presetLabel: "Grand Piano",
+      muted: false,
+    });
+    expect(configs[1].volume).toBeGreaterThan(configs[0].volume);
+    // Woodblock stays Woodblock (0:115) despite being first in audiosettings.json
+    expect(configs[2]).toMatchObject({
+      name: "Non-Beatbox",
+      bank: 0,
+      program: 115,
+      presetLabel: "Woodblock",
+    });
   });
 });

@@ -360,9 +360,19 @@ export default function ScoreView({
   const audioSettingsUrl = audioSettingsFile
     ? `/api/projects/${projectId}/blobs/${audioSettingsFile.sha256}`
     : null;
+  const mscxUrl =
+    nativeFile?.format === "MSCX"
+      ? `/api/projects/${projectId}/blobs/${nativeFile.sha256}`
+      : null;
+  const baseNativeFile =
+    baseCommit?.files.find((f) => f.format === "MSCZ" || f.format === "MSCX") ?? null;
   const baseAudioSettingsUrl = baseAudioSettingsFile
     ? `/api/projects/${projectId}/blobs/${baseAudioSettingsFile.sha256}`
     : null;
+  const baseMscxUrl =
+    baseNativeFile?.format === "MSCX"
+      ? `/api/projects/${projectId}/blobs/${baseNativeFile.sha256}`
+      : null;
   const canVisualDiff = Boolean(baseMusicXmlFile && musicXmlFile);
   const selectableCompareCommits = historyChoices.filter(
     (c) => c.hash !== commitHash,
@@ -747,6 +757,7 @@ export default function ScoreView({
                               sha256={baseMusicXmlFile.sha256}
                               path={baseMusicXmlFile.path}
                               audioSettingsUrl={baseAudioSettingsUrl}
+                              mscxUrl={baseMscxUrl}
                               highlightMeasures={changedMeasureSet}
                               highlightTone="removed"
                               diffChanges={diffData.score.changes}
@@ -781,6 +792,7 @@ export default function ScoreView({
                               sha256={musicXmlFile.sha256}
                               path={musicXmlFile.path}
                               audioSettingsUrl={audioSettingsUrl}
+                              mscxUrl={mscxUrl}
                               highlightMeasures={changedMeasureSet}
                               highlightTone="added"
                               diffChanges={diffData.score.changes}
@@ -824,6 +836,9 @@ export default function ScoreView({
                             diffSide === "before"
                               ? baseAudioSettingsUrl
                               : audioSettingsUrl
+                          }
+                          mscxUrl={
+                            diffSide === "before" ? baseMscxUrl : mscxUrl
                           }
                           highlightMeasures={changedMeasureSet}
                           highlightTone={diffSide === "before" ? "removed" : "added"}
@@ -941,6 +956,7 @@ export default function ScoreView({
                 sha256={musicXmlFile.sha256}
                 path={musicXmlFile.path}
                 audioSettingsUrl={audioSettingsUrl}
+                mscxUrl={mscxUrl}
                 selectedMeasure={selectedMeasure}
                 onSelectMeasure={setSelectedMeasure}
               />

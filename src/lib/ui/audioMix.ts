@@ -80,12 +80,20 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
     ? master.out
     : master) as Record<string, unknown>;
   const masterGainDb =
-    typeof masterOut.gain === "number"
-      ? masterOut.gain
-      : typeof masterOut.volume === "number"
-        ? masterOut.volume
-        : 0;
-  const masterMuted = Boolean(masterOut.muted || masterOut.forceMute);
+    typeof masterOut.volumeDb === "number"
+      ? masterOut.volumeDb
+      : typeof masterOut.gain === "number"
+        ? masterOut.gain
+        : typeof masterOut.volume === "number"
+          ? masterOut.volume
+          : 0;
+  const masterSoloMute = (master.soloMuteState &&
+  typeof master.soloMuteState === "object"
+    ? master.soloMuteState
+    : {}) as Record<string, unknown>;
+  const masterMuted = Boolean(
+    masterSoloMute.mute || masterOut.muted || masterOut.forceMute,
+  );
 
   const rawTracks = Array.isArray(obj.tracks) ? obj.tracks : [];
   const tracks: ParsedAudioSettingsTrack[] = [];
@@ -93,6 +101,10 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
   for (const item of rawTracks) {
     if (!item || typeof item !== "object" || Array.isArray(item)) continue;
     const t = item as Record<string, unknown>;
+    const instrumentId = String(t.instrumentId ?? "");
+    // Skip MuseScore's internal metronome / chord-symbol utility tracks.
+    if (instrumentId.toLowerCase() === "metronome") continue;
+
     const inObj = (t.in && typeof t.in === "object" ? t.in : {}) as Record<string, unknown>;
     const resMeta = (inObj.resourceMeta && typeof inObj.resourceMeta === "object"
       ? inObj.resourceMeta
@@ -101,6 +113,9 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
       ? resMeta.attributes
       : {}) as Record<string, unknown>;
     const outObj = (t.out && typeof t.out === "object" ? t.out : {}) as Record<string, unknown>;
+    const soloMute = (t.soloMuteState && typeof t.soloMuteState === "object"
+      ? t.soloMuteState
+      : {}) as Record<string, unknown>;
 
     const bankRaw = attrs.presetBank;
     const progRaw = attrs.presetProgram;
@@ -118,11 +133,13 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
           : null;
 
     const gainDb =
-      typeof outObj.gain === "number"
-        ? outObj.gain
-        : typeof outObj.volume === "number"
-          ? outObj.volume
-          : 0;
+      typeof outObj.volumeDb === "number"
+        ? outObj.volumeDb
+        : typeof outObj.gain === "number"
+          ? outObj.gain
+          : typeof outObj.volume === "number"
+            ? outObj.volume
+            : 0;
     const balanceRaw =
       typeof outObj.balance === "number"
         ? outObj.balance
@@ -136,7 +153,7 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
 
     tracks.push({
       partId: String(t.partId ?? ""),
-      instrumentId: String(t.instrumentId ?? ""),
+      instrumentId,
       bank,
       program,
       presetName: typeof attrs.presetName === "string" ? attrs.presetName : null,
@@ -144,13 +161,23 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
         typeof attrs.soundFontName === "string" ? attrs.soundFontName : null,
       volume: dbToLinearGain(gainDb),
       pan,
-      muted: Boolean(outObj.muted || outObj.forceMute),
-      solo: Boolean(outObj.solo),
+      muted: Boolean(soloMute.mute || outObj.muted || outObj.forceMute),
+      solo: Boolean(soloMute.solo || outObj.solo),
     });
   }
 
+  // Normalize track volumes when MuseScore boosts tracks above 0 dB (e.g. +6 to +12 dB)
+  // so relative mix balance is preserved without digital clipping.
+  const maxTrackVol = tracks.reduce((m, tr) => Math.max(m, tr.volume), 1);
+  if (maxTrackVol > 1.5) {
+    const scale = 1.25 / maxTrackVol;
+    for (const tr of tracks) {
+      tr.volume *= scale;
+    }
+  }
+
   return {
-    masterVolume: dbToLinearGain(masterGainDb),
+    masterVolume: Math.min(1.25, dbToLinearGain(masterGainDb)),
     masterMuted,
     tracks,
   };
@@ -283,6 +310,20 @@ export function inferGmPresetFromName(
 }
 
 /**
+ * Extract ordered `<Part id="...">` IDs from an uncompressed `.mscx` file so
+ * MuseScore's unordered `audiosettings.json` `tracks[].partId` maps 1-to-1 to score parts.
+ */
+export function parseMscxPartIds(mscxXml: string): string[] {
+  const ids: string[] = [];
+  const re = /<Part\b[^>]*\bid=["']([^"']+)["'][^>]*>/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(mscxXml)) !== null) {
+    ids.push(m[1]);
+  }
+  return ids;
+}
+
+/**
  * Merge OSMD part list, MusicXML `<midi-instrument>` metadata, and optional MuseScore `audiosettings.json`
  * into a unified per-part mixer configuration.
  */
@@ -290,31 +331,74 @@ export function buildPartMixConfigs(args: {
   parts: Array<{ partId: string; name: string; staffNumbers: number[] }>;
   xmlAudio?: MusicXmlPartAudio[];
   audioSettings?: ParsedAudioSettings | null;
+  /** Optional ordered `<Part id="...">` list from `.mscx` to resolve unordered `audiosettings.json` tracks. */
+  mscxPartIds?: string[];
   defaultSoloStaves?: number[];
 }): PartMixConfig[] {
-  const { parts, xmlAudio = [], audioSettings, defaultSoloStaves = [] } = args;
+  const {
+    parts,
+    xmlAudio = [],
+    audioSettings,
+    mscxPartIds = [],
+    defaultSoloStaves = [],
+  } = args;
   const allNames = parts.map((p) => p.name);
   const soloStaffSet = new Set(defaultSoloStaves);
+
+  // Build lookup for audiosettings tracks (filtering already removed metronome).
+  const tracks = audioSettings?.tracks ?? [];
+  const usedTrackIndices = new Set<number>();
+
+  const claimTrack = (pred: (t: ParsedAudioSettingsTrack) => boolean) => {
+    const idx = tracks.findIndex((t, i) => !usedTrackIndices.has(i) && pred(t));
+    if (idx >= 0) {
+      usedTrackIndices.add(idx);
+      return tracks[idx];
+    }
+    return null;
+  };
 
   return parts.map((part, idx) => {
     const xmlMatch =
       xmlAudio.find((x) => x.partId === part.partId) ?? xmlAudio[idx] ?? null;
-    const trackMatch =
-      audioSettings?.tracks.find(
-        (t) => t.partId && t.partId === part.partId,
-      ) ??
-      audioSettings?.tracks[idx] ??
-      null;
 
+    // 1. Exact `.mscx` Part ID match (handles reordered parts like id="10" before id="2")
+    const mscxId = mscxPartIds[idx];
+    const strippedPartNum = part.partId.replace(/^P/i, "");
+    const lowerName = part.name.toLowerCase();
+
+    const trackMatch =
+      (mscxId ? claimTrack((t) => t.partId === mscxId) : null) ??
+      claimTrack((t) => Boolean(t.partId) && t.partId === part.partId) ??
+      claimTrack(
+        (t) => Boolean(t.partId) && t.partId === strippedPartNum,
+      ) ??
+      claimTrack(
+        (t) =>
+          Boolean(t.instrumentId) &&
+          lowerName.includes(t.instrumentId.replace(/-/g, " ").toLowerCase()),
+      ) ??
+      claimTrack(() => true);
+
+    // If audiosettings.json specifies a presetName (e.g. Muse Sounds "Harp") without GM bank/program,
+    // infer from presetName before falling back to part name.
+    const inferredFromPreset = trackMatch?.presetName
+      ? inferGmPresetFromName(trackMatch.presetName, allNames)
+      : null;
     const inferred = inferGmPresetFromName(part.name, allNames);
     const isPercussion =
       trackMatch?.bank === 128 ||
       Boolean(xmlMatch?.isPercussion) ||
       inferred.isPercussion;
     const bank =
-      trackMatch?.bank ?? xmlMatch?.bank ?? (isPercussion ? 128 : inferred.bank);
+      trackMatch?.bank ??
+      xmlMatch?.bank ??
+      (isPercussion ? 128 : inferredFromPreset?.bank ?? inferred.bank);
     const program =
-      trackMatch?.program ?? xmlMatch?.program ?? inferred.program;
+      trackMatch?.program ??
+      xmlMatch?.program ??
+      inferredFromPreset?.program ??
+      inferred.program;
     const presetLabel =
       trackMatch?.presetName ||
       (trackMatch?.program !== null && trackMatch?.program !== undefined
