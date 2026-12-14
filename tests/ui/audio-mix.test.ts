@@ -261,4 +261,35 @@ describe("arrangement-matched audio mix configuration", () => {
     expect(trumpetGain).toBeLessThanOrEqual(1.35);
     expect(computeSf3PeakGain(0, 0)).toBe(0);
   });
+
+  it("keeps baseline MuseScore parts near 1.0 while scaling louder boosted parts above baseline up to 2.0", () => {
+    const parsed = parseAudioSettingsJson({
+      master: { volumeDb: 0 },
+      tracks: [
+        { partId: "1", instrumentId: "soprano", out: { volumeDb: 0 } },
+        { partId: "2", instrumentId: "solo", out: { volumeDb: 6 } },
+        { partId: "3", instrumentId: "muted-loud", out: { volumeDb: 12 }, soloMuteState: { mute: true } },
+      ],
+    });
+    expect(parsed).not.toBeNull();
+    // 0 dB stays at full 1.0 baseline; +6 dB stays ~2.0 (2x louder); muted +12 dB doesn't squash active tracks
+    expect(parsed!.tracks[0].volume).toBeCloseTo(1.0, 2);
+    expect(parsed!.tracks[1].volume).toBeCloseTo(1.995, 2);
+    expect(parsed!.tracks[1].volume / parsed!.tracks[0].volume).toBeCloseTo(1.995, 2);
+
+    // When all active tracks are boosted (+6 dB to +12 dB), anchor the quieter baseline at ~1.0
+    // and let the loudest track reach ~2.0 while preserving exact relative ratios.
+    const allBoosted = parseAudioSettingsJson({
+      master: { volumeDb: 0 },
+      tracks: [
+        { partId: "1", instrumentId: "alto", out: { volumeDb: "6" } },
+        { partId: "2", instrumentId: "tenor", out: { volumeDb: 9.3 } },
+        { partId: "3", instrumentId: "solo", out: { volumeDb: 12 } },
+      ],
+    });
+    expect(allBoosted).not.toBeNull();
+    expect(allBoosted!.tracks[0].volume).toBeCloseTo(1.0, 2);
+    expect(allBoosted!.tracks[1].volume).toBeCloseTo(1.46, 2);
+    expect(allBoosted!.tracks[2].volume).toBeCloseTo(2.0, 2);
+  });
 });

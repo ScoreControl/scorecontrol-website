@@ -1305,14 +1305,15 @@ export default function ScoreSheetViewer({
                   <input
                     type="range"
                     min={0}
-                    max={150}
-                    value={Math.round(part.volume * 100)}
+                    max={200}
+                    value={Math.min(200, Math.round(part.volume * 100))}
                     onChange={(e) =>
                       setPartVolume(
                         part.partIndex,
                         Number.parseInt(e.target.value, 10) / 100,
                       )
                     }
+                    title={`${Math.round(part.volume * 100)}%`}
                     aria-label={`${part.name} volume`}
                     className="w-16 accent-secondary"
                   />

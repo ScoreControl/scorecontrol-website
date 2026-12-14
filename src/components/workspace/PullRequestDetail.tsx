@@ -367,6 +367,28 @@ export default function PullRequestDetail({
   const targetXml = targetCommit?.files.find(
     (f) => f.format === "MUSICXML" || f.format === "MXL",
   );
+  const findAudioUrl = (
+    files?: Array<{ path: string; format: string; sha256: string }>,
+  ) => {
+    const f = files?.find(
+      (file) =>
+        file.path === "audiosettings.json" ||
+        file.path.endsWith("/audiosettings.json"),
+    );
+    return f ? `/api/projects/${projectId}/blobs/${f.sha256}` : null;
+  };
+  const findMscxUrl = (
+    files?: Array<{ path: string; format: string; sha256: string }>,
+  ) => {
+    const f = files?.find((file) => file.format === "MSCX");
+    return f ? `/api/projects/${projectId}/blobs/${f.sha256}` : null;
+  };
+  const baseAudioUrl = findAudioUrl(baseCommit?.files);
+  const headAudioUrl = findAudioUrl(headCommit?.files);
+  const targetAudioUrl = findAudioUrl(targetCommit?.files);
+  const baseMscxUrl = findMscxUrl(baseCommit?.files);
+  const headMscxUrl = findMscxUrl(headCommit?.files);
+  const targetMscxUrl = findMscxUrl(targetCommit?.files);
   const canSplitPreview = Boolean(baseXml && headXml);
   const activeRange =
     focusedRangeId === "all"
@@ -782,6 +804,12 @@ export default function PullRequestDetail({
                       path={
                         conflictSide === "ours" ? targetXml.path : headXml.path
                       }
+                      audioSettingsUrl={
+                        conflictSide === "ours" ? targetAudioUrl : headAudioUrl
+                      }
+                      mscxUrl={
+                        conflictSide === "ours" ? targetMscxUrl : headMscxUrl
+                      }
                       defaultSoloStaves={(() => {
                         if (!soloConflictStaff || !activeConflict.staff) return undefined;
                         const staffNum = Number.parseInt(activeConflict.staff, 10);
@@ -1108,6 +1136,10 @@ export default function PullRequestDetail({
                   projectId={projectId}
                   sha256={diffSide === "base" ? baseXml.sha256 : headXml.sha256}
                   path={diffSide === "base" ? baseXml.path : headXml.path}
+                  audioSettingsUrl={
+                    diffSide === "base" ? baseAudioUrl : headAudioUrl
+                  }
+                  mscxUrl={diffSide === "base" ? baseMscxUrl : headMscxUrl}
                   highlightMeasures={changedMeasureSet}
                   highlightTone={diffSide === "base" ? "removed" : "added"}
                   diffChanges={changes.score.changes}

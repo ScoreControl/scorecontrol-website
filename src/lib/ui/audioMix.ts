@@ -66,6 +66,15 @@ export function dbToLinearGain(db: number): number {
   return Math.pow(10, clamped / 20);
 }
 
+function readFiniteNumber(val: unknown): number | null {
+  if (typeof val === "number" && Number.isFinite(val)) return val;
+  if (typeof val === "string" && val.trim() !== "") {
+    const parsed = Number.parseFloat(val);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
+}
+
 /**
  * Parse a MuseScore 4 `audiosettings.json` payload into normalized per-track soundfont & mixer settings.
  */
@@ -80,13 +89,10 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
     ? master.out
     : master) as Record<string, unknown>;
   const masterGainDb =
-    typeof masterOut.volumeDb === "number"
-      ? masterOut.volumeDb
-      : typeof masterOut.gain === "number"
-        ? masterOut.gain
-        : typeof masterOut.volume === "number"
-          ? masterOut.volume
-          : 0;
+    readFiniteNumber(masterOut.volumeDb) ??
+    readFiniteNumber(masterOut.gain) ??
+    readFiniteNumber(masterOut.volume) ??
+    0;
   const masterSoloMute = (master.soloMuteState &&
   typeof master.soloMuteState === "object"
     ? master.soloMuteState
@@ -133,19 +139,16 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
           : null;
 
     const gainDb =
-      typeof outObj.volumeDb === "number"
-        ? outObj.volumeDb
-        : typeof outObj.gain === "number"
-          ? outObj.gain
-          : typeof outObj.volume === "number"
-            ? outObj.volume
-            : 0;
+      readFiniteNumber(outObj.volumeDb) ??
+      readFiniteNumber(outObj.gain) ??
+      readFiniteNumber(outObj.volume) ??
+      readFiniteNumber(t.volumeDb) ??
+      readFiniteNumber(t.gain) ??
+      0;
     const balanceRaw =
-      typeof outObj.balance === "number"
-        ? outObj.balance
-        : typeof outObj.pan === "number"
-          ? outObj.pan
-          : 0;
+      readFiniteNumber(outObj.balance) ??
+      readFiniteNumber(outObj.pan) ??
+      0;
     const pan =
       Math.abs(balanceRaw) > 1
         ? Math.max(-1, Math.min(1, balanceRaw / 100))
@@ -166,13 +169,31 @@ export function parseAudioSettingsJson(raw: unknown): ParsedAudioSettings | null
     });
   }
 
-  // Normalize track volumes when MuseScore boosts tracks above 0 dB (e.g. +6 to +12 dB)
-  // so relative mix balance is preserved without digital clipping.
-  const maxTrackVol = tracks.reduce((m, tr) => Math.max(m, tr.volume), 1);
-  if (maxTrackVol > 1.5) {
-    const scale = 1.25 / maxTrackVol;
+  // Normalize track volumes when MuseScore boosts tracks above +6 dB (linear > 2.0)
+  // so baseline parts stay near 1.0 (100%), louder parts stay genuinely louder (up to 2.0 / 200%),
+  // and muted tracks never squash active unmuted parts.
+  const MAX_TRACK_GAIN = 2.0;
+  const activeTracks = tracks.filter((tr) => !tr.muted && tr.volume > 0);
+  const refTracks = activeTracks.length > 0 ? activeTracks : tracks;
+  const maxActiveVol = refTracks.reduce((m, tr) => Math.max(m, tr.volume), 0);
+  const minActiveVol = refTracks.reduce(
+    (m, tr) => (tr.volume > 0 ? Math.min(m, tr.volume) : m),
+    Infinity,
+  );
+
+  if (maxActiveVol > MAX_TRACK_GAIN) {
+    const scale =
+      Number.isFinite(minActiveVol) && minActiveVol > 1.0
+        ? Math.min(1.0 / minActiveVol, MAX_TRACK_GAIN / maxActiveVol)
+        : MAX_TRACK_GAIN / maxActiveVol;
     for (const tr of tracks) {
-      tr.volume *= scale;
+      tr.volume = Math.min(MAX_TRACK_GAIN, tr.volume * scale);
+    }
+  } else {
+    for (const tr of tracks) {
+      if (tr.volume > MAX_TRACK_GAIN) {
+        tr.volume = MAX_TRACK_GAIN;
+      }
     }
   }
 

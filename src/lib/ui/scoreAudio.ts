@@ -323,8 +323,11 @@ export class ScorePlayer {
           .webkitAudioContext;
       this.ctx = new AudioCtx();
       const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -12;
-      comp.ratio.value = 5;
+      // Transparent safety limiter: prevents clipping on dense chords without squashing
+      // relative loudness differences between louder and quieter parts.
+      comp.threshold.value = -3;
+      comp.knee.value = 6;
+      comp.ratio.value = 3;
       const gain = this.ctx.createGain();
       gain.gain.value = this.masterMuted ? 0 : this.masterVolume;
       gain.connect(comp);
@@ -344,16 +347,22 @@ export class ScorePlayer {
     if (existing) return existing.gain;
 
     const gain = ctx.createGain();
+    const anySolo = this.partMix.some((p) => p.solo);
+    const cfg = this.partMix[partIndex];
+    gain.gain.value = cfg ? effectivePartGain(cfg, anySolo) : 1;
+
     let panner: StereoPannerNode | null = null;
     if (typeof ctx.createStereoPanner === "function") {
       panner = ctx.createStereoPanner();
+      if (cfg) {
+        panner.pan.value = Math.max(-1, Math.min(1, cfg.pan));
+      }
       gain.connect(panner);
       panner.connect(this.masterGain!);
     } else {
       gain.connect(this.masterGain!);
     }
     this.partBuses.set(partIndex, { gain, panner });
-    this.applyLiveMixerGains();
     return gain;
   }
 
