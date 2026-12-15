@@ -151,20 +151,19 @@ export default function HistoryView({
         {(isEditor && onShareReviewLink) || activeBranchObj?.headHash ? (
           <div className="flex flex-wrap items-center gap-2">
             {isEditor && onShareReviewLink && (
-              <div className="inline-flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={onShareReviewLink}
-                  className="rounded-md border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold text-secondary hover:border-primary"
-                >
-                  Share Review Link
-                </button>
+              <button
+                type="button"
+                onClick={onShareReviewLink}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-4 py-2 text-sm font-semibold text-secondary hover:border-primary"
+              >
+                <span>Share Review Link</span>
                 <HelpTip
+                  embedded
                   label="How Share Review Link works"
                   title="No-login review links"
                   content="Creates a revocable, read-only link anyone can open to view the engraved score, hear playback, and inspect bar-by-bar changes without creating an account."
                 />
-              </div>
+              </button>
             )}
             {activeBranchObj?.headHash && (
               <button

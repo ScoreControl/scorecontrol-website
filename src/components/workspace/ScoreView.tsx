@@ -462,47 +462,46 @@ export default function ScoreView({
           >
             ← History
           </button>
-          <div className="inline-flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setThreadTarget(
-                  selectedMeasure
-                    ? {
-                        measure: selectedMeasure.measure,
-                        staff: selectedMeasure.part,
-                      }
-                    : null,
-                );
-                setThreadsDrawerOpen(true);
-              }}
-              aria-label={`Comments (${openThreadTotal} open)`}
-              title={`Comments (${openThreadTotal} open)`}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-2.5 py-1.5 text-sm font-medium text-secondary hover:border-secondary"
+          <button
+            type="button"
+            onClick={() => {
+              setThreadTarget(
+                selectedMeasure
+                  ? {
+                      measure: selectedMeasure.measure,
+                      staff: selectedMeasure.part,
+                    }
+                  : null,
+              );
+              setThreadsDrawerOpen(true);
+            }}
+            aria-label={`Comments (${openThreadTotal} open)`}
+            title={`Comments (${openThreadTotal} open)`}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-2.5 py-1.5 text-sm font-medium text-secondary hover:border-secondary"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="h-4 w-4"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                className="h-4 w-4"
-              >
-                <path d="M17 9.5c0 3.59-3.13 6.5-7 6.5-1.1 0-2.14-.24-3.07-.67L3 16.5l1.12-3.03A6.2 6.2 0 0 1 3 9.5C3 5.91 6.13 3 10 3s7 2.91 7 6.5Z" />
-              </svg>
-              <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">
-                {openThreadTotal}
-              </span>
-            </button>
+              <path d="M17 9.5c0 3.59-3.13 6.5-7 6.5-1.1 0-2.14-.24-3.07-.67L3 16.5l1.12-3.03A6.2 6.2 0 0 1 3 9.5C3 5.91 6.13 3 10 3s7 2.91 7 6.5Z" />
+            </svg>
+            <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">
+              {openThreadTotal}
+            </span>
             <HelpTip
+              embedded
               label="How bar-pinned comments work"
               title="Bar-pinned comments"
               content="Click any bar or staff on the sheet music—or click a numbered pin badge—to open or start a thread pinned to that bar. Type @username to mention collaborators."
             />
-          </div>
+          </button>
           {hasRole(role, "editor") && (
             <button
               type="button"
@@ -546,20 +545,22 @@ export default function ScoreView({
               <button
                 type="button"
                 onClick={() => setViewMode("compare")}
-                className={`rounded-md px-3 py-1.5 transition ${
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 transition ${
                   viewMode === "compare"
                     ? "bg-secondary font-semibold text-white"
                     : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                 }`}
               >
-                Compare with another
+                <span>Compare with another</span>
+                <HelpTip
+                  embedded
+                  tone={viewMode === "compare" ? "onDark" : "default"}
+                  label="How version comparison works"
+                  title="Compare with another"
+                  content="Compare this version against any earlier or parallel saved version across any active draft—not just its immediate parent."
+                />
               </button>
             </div>
-            <HelpTip
-              label="How version comparison works"
-              title="Compare with another"
-              content="Compare this version against any earlier or parallel saved version across any active draft—not just its immediate parent."
-            />
             {isDiffView && diffData && activeBaseHash && !diffLoading && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {canVisualDiff && (
@@ -851,20 +852,21 @@ export default function ScoreView({
                           <button
                             type="button"
                             onClick={() => setDiffSide("side-by-side")}
-                            className={`rounded-md px-3 py-1.5 font-semibold transition ${
+                            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-semibold transition ${
                               diffSide === "side-by-side"
                                 ? "bg-white text-secondary shadow-sm ring-1 ring-secondary/30"
                                 : "text-[var(--ink-2)] hover:text-[var(--ink)]"
                             }`}
                           >
-                            Side-by-side
+                            <span>Side-by-side</span>
+                            <HelpTip
+                              embedded
+                              label="How side-by-side diff works"
+                              title="Side-by-side comparison"
+                              content="View the previous version (red markings) and this version (green markings) next to each other, each with independent playback, looping, and part mixing."
+                            />
                           </button>
                         </div>
-                        <HelpTip
-                          label="How side-by-side diff works"
-                          title="Side-by-side comparison"
-                          content="View the previous version (red markings) and this version (green markings) next to each other, each with independent playback, looping, and part mixing."
-                        />
                         <span className="text-[11px] text-[var(--ink-3)]">
                           {diffSide === "before"
                             ? `Viewing ${viewMode === "compare" ? "compared" : "previous"} version (removed & edited markings in red)`

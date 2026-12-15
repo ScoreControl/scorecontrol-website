@@ -520,40 +520,39 @@ export default function PullRequestDetail({
         </div>
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="inline-flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                setThreadTarget(null);
-                setThreadsDrawerOpen(true);
-              }}
-              aria-label={`Comments (${openThreadTotal} open)`}
-              title={`Comments (${openThreadTotal} open)`}
-              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-2.5 py-2 text-xs font-semibold text-secondary hover:border-secondary"
+          <button
+            type="button"
+            onClick={() => {
+              setThreadTarget(null);
+              setThreadsDrawerOpen(true);
+            }}
+            aria-label={`Comments (${openThreadTotal} open)`}
+            title={`Comments (${openThreadTotal} open)`}
+            className="inline-flex items-center gap-1.5 rounded-md border border-[var(--line)] bg-white px-2.5 py-2 text-xs font-semibold text-secondary hover:border-secondary"
+          >
+            <svg
+              xmlns="http://www.w3.org/2000/svg"
+              viewBox="0 0 20 20"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.75"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+              className="h-4 w-4"
             >
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                viewBox="0 0 20 20"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.75"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-                className="h-4 w-4"
-              >
-                <path d="M17 9.5c0 3.59-3.13 6.5-7 6.5-1.1 0-2.14-.24-3.07-.67L3 16.5l1.12-3.03A6.2 6.2 0 0 1 3 9.5C3 5.91 6.13 3 10 3s7 2.91 7 6.5Z" />
-              </svg>
-              <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">
-                {openThreadTotal}
-              </span>
-            </button>
+              <path d="M17 9.5c0 3.59-3.13 6.5-7 6.5-1.1 0-2.14-.24-3.07-.67L3 16.5l1.12-3.03A6.2 6.2 0 0 1 3 9.5C3 5.91 6.13 3 10 3s7 2.91 7 6.5Z" />
+            </svg>
+            <span className="rounded-full bg-[var(--accent-soft)] px-1.5 py-0.5 font-mono text-[11px] font-semibold text-secondary">
+              {openThreadTotal}
+            </span>
             <HelpTip
+              embedded
               label="How proposal review comments work"
               title="Proposal review comments"
               content="Click any bar or staff on the proposal's score diff or conflict preview to pin a comment thread, or click this button to browse all open and resolved notes."
             />
-          </div>
+          </button>
           {pr.status !== "merged" && hasRole(role, "editor") && (
             <button
               type="button"
@@ -842,27 +841,29 @@ export default function PullRequestDetail({
                             : NaN;
                           if (!Number.isFinite(staffNum) || staffNum <= 0) return null;
                           return (
-                            <div className="inline-flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setSoloConflictStaff((v) => !v)}
-                                aria-pressed={soloConflictStaff}
-                                className={`rounded-md px-2.5 py-1 text-xs font-semibold transition ${
-                                  soloConflictStaff
-                                    ? "bg-[var(--conf)] text-white"
-                                    : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-secondary"
-                                }`}
-                              >
+                            <button
+                              type="button"
+                              onClick={() => setSoloConflictStaff((v) => !v)}
+                              aria-pressed={soloConflictStaff}
+                              className={`inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-semibold transition ${
+                                soloConflictStaff
+                                  ? "bg-[var(--conf)] text-white"
+                                  : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-secondary"
+                              }`}
+                            >
+                              <span>
                                 {soloConflictStaff
                                   ? `Soloing Staff ${staffNum} ✓`
                                   : `Solo Staff ${staffNum}`}
-                              </button>
+                              </span>
                               <HelpTip
+                                embedded
+                                tone={soloConflictStaff ? "onDark" : "default"}
                                 label="How Solo Staff works during conflict resolution"
                                 title="Solo conflicting staff"
                                 content="Isolates just the conflicting staff during audio playback (combined with bar looping) so you can audition both drafts side-by-side before choosing."
                               />
-                            </div>
+                            </button>
                           );
                         })()}
                         <div className="inline-flex rounded-lg border border-[var(--line)] bg-[var(--surface-2)] p-0.5 text-xs">

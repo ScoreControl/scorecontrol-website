@@ -12,6 +12,10 @@ type HelpTipProps = {
   content: string;
   /** Preferred vertical placement relative to the `?` icon. Defaults to "bottom". */
   side?: "top" | "bottom";
+  /** Render as a non-`<button>` trigger so it can live safely inside a parent `<button>` without invalid nesting. */
+  embedded?: boolean;
+  /** Visual style for light surfaces ("default") or dark/filled active buttons ("onDark"). */
+  tone?: "default" | "onDark";
   className?: string;
 };
 
@@ -28,10 +32,12 @@ export default function HelpTip({
   title,
   content,
   side = "bottom",
+  embedded = false,
+  tone = "default",
   className = "",
 }: HelpTipProps) {
   const tooltipId = useId();
-  const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [coords, setCoords] = useState<{
@@ -41,9 +47,9 @@ export default function HelpTip({
   } | null>(null);
 
   const updatePosition = useCallback(() => {
-    const btn = buttonRef.current;
-    if (!btn || typeof window === "undefined") return;
-    const rect = btn.getBoundingClientRect();
+    const el = triggerRef.current;
+    if (!el || typeof window === "undefined") return;
+    const rect = el.getBoundingClientRect();
     const estimatedHeight = 96;
     let actualSide = side;
     if (
@@ -88,7 +94,7 @@ export default function HelpTip({
       }
     };
     const onPointerDown = (e: MouseEvent) => {
-      if (buttonRef.current?.contains(e.target as Node)) return;
+      if (triggerRef.current?.contains(e.target as Node)) return;
       setPinned(false);
       setOpen(false);
     };
@@ -106,33 +112,71 @@ export default function HelpTip({
     };
   }, [open, updatePosition]);
 
+  const togglePinned = (e: { stopPropagation: () => void; preventDefault: () => void }) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (pinned) {
+      setPinned(false);
+      setOpen(false);
+    } else {
+      updatePosition();
+      setPinned(true);
+      setOpen(true);
+    }
+  };
+
+  const triggerClass =
+    tone === "onDark"
+      ? "inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-white/45 bg-white/15 font-sans text-[9px] font-bold leading-none text-white/90 transition hover:border-white hover:bg-white/25 hover:text-white focus:outline-none focus:ring-2 focus:ring-white/40"
+      : embedded
+        ? "inline-flex h-3.5 w-3.5 items-center justify-center rounded-full border border-[var(--line)] bg-white/90 font-sans text-[9px] font-bold leading-none text-[var(--ink-3)] transition hover:border-secondary hover:bg-[var(--accent-soft)] hover:text-secondary focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/25"
+        : "inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--line)] bg-white font-sans text-[10px] font-bold leading-none text-[var(--ink-3)] transition hover:border-secondary hover:bg-[var(--accent-soft)] hover:text-secondary focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/25";
+
   return (
     <span className={`inline-flex shrink-0 items-center ${className}`}>
-      <button
-        ref={buttonRef}
-        type="button"
-        aria-label={label}
-        aria-expanded={open}
-        aria-describedby={open ? tooltipId : undefined}
-        onMouseEnter={show}
-        onMouseLeave={hide}
-        onFocus={show}
-        onBlur={hide}
-        onClick={(e) => {
-          e.stopPropagation();
-          if (pinned) {
-            setPinned(false);
-            setOpen(false);
-          } else {
-            updatePosition();
-            setPinned(true);
-            setOpen(true);
-          }
-        }}
-        className="inline-flex h-4 w-4 items-center justify-center rounded-full border border-[var(--line)] bg-white font-sans text-[10px] font-bold leading-none text-[var(--ink-3)] transition hover:border-secondary hover:bg-[var(--accent-soft)] hover:text-secondary focus:border-secondary focus:outline-none focus:ring-2 focus:ring-secondary/25"
-      >
-        ?
-      </button>
+      {embedded ? (
+        <span
+          ref={(el) => {
+            triggerRef.current = el;
+          }}
+          role="button"
+          tabIndex={0}
+          aria-label={label}
+          aria-expanded={open}
+          aria-describedby={open ? tooltipId : undefined}
+          onMouseEnter={show}
+          onMouseLeave={hide}
+          onFocus={show}
+          onBlur={hide}
+          onClick={togglePinned}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" || e.key === " ") {
+              togglePinned(e);
+            }
+          }}
+          className={triggerClass}
+        >
+          ?
+        </span>
+      ) : (
+        <button
+          ref={(el) => {
+            triggerRef.current = el;
+          }}
+          type="button"
+          aria-label={label}
+          aria-expanded={open}
+          aria-describedby={open ? tooltipId : undefined}
+          onMouseEnter={show}
+          onMouseLeave={hide}
+          onFocus={show}
+          onBlur={hide}
+          onClick={togglePinned}
+          className={triggerClass}
+        >
+          ?
+        </button>
+      )}
 
       {open &&
         coords &&

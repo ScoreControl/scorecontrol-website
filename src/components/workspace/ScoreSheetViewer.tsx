@@ -1224,45 +1224,49 @@ export default function ScoreSheetViewer({
                     ? `Loop changed bars (${changedLoopRange.from}–${changedLoopRange.to})`
                     : "Loop a bar range"
                 }
-                className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition ${
                   loopEnabled
                     ? "bg-[var(--accent-soft)] font-semibold text-secondary ring-1 ring-secondary/30"
                     : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-primary"
                 }`}
               >
-                ↻ {loopEnabled ? `${loopFrom}–${loopTo}` : changedLoopRange ? "Loop diff" : "Loop"}
+                <span>
+                  ↻ {loopEnabled ? `${loopFrom}–${loopTo}` : changedLoopRange ? "Loop diff" : "Loop"}
+                </span>
+                <HelpTip
+                  embedded
+                  label="How bar looping works"
+                  title="Bar-range loop"
+                  content="Repeats playback over changed bars or any custom bar range. Click any bar on the score to jump playback there."
+                />
               </button>
-              <HelpTip
-                label="How bar looping works"
-                title="Bar-range loop"
-                content="Repeats playback over changed bars or any custom bar range. Click any bar on the score to jump playback there."
-              />
               {effectivePartMix.length > 0 && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => setMixerOpen((v) => !v)}
-                    aria-expanded={mixerOpen}
-                    className={`rounded px-2 py-0.5 text-[11px] font-medium transition ${
-                      mixerOpen ||
-                      effectivePartMix.some((p) => p.solo || p.muted)
-                        ? "bg-[var(--accent-soft)] font-semibold text-secondary ring-1 ring-secondary/30"
-                        : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-primary"
-                    }`}
-                  >
+                <button
+                  type="button"
+                  onClick={() => setMixerOpen((v) => !v)}
+                  aria-expanded={mixerOpen}
+                  className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-[11px] font-medium transition ${
+                    mixerOpen ||
+                    effectivePartMix.some((p) => p.solo || p.muted)
+                      ? "bg-[var(--accent-soft)] font-semibold text-secondary ring-1 ring-secondary/30"
+                      : "border border-[var(--line)] bg-white text-[var(--ink-2)] hover:border-primary"
+                  }`}
+                >
+                  <span>
                     Mixer
                     {effectivePartMix.some((p) => p.solo)
                       ? ` (S:${effectivePartMix.filter((p) => p.solo).length})`
                       : effectivePartMix.some((p) => p.muted)
                         ? ` (M:${effectivePartMix.filter((p) => p.muted).length})`
                         : ""}
-                  </button>
+                  </span>
                   <HelpTip
+                    embedded
                     label="How the playback mixer works"
                     title="Part mixer & sound engine"
                     content="Solo (S), mute (M), or adjust volume (0–200%) per part using MuseScore's saved mix, or switch between MS Basic SoundFont and Web Audio."
                   />
-                </>
+                </button>
               )}
             </div>
           )}

@@ -778,26 +778,25 @@ export default function VersionTreeView({
                 Open score
               </button>
               {nodes.length > 1 && (
-                <div className="inline-flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setComparePick({
-                        firstHash: selectedNode.hash,
-                        secondHash: null,
-                      });
-                      setSelectedHash(null);
-                    }}
-                    className="rounded-md border border-secondary/35 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-secondary hover:border-secondary"
-                  >
-                    Compare score
-                  </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setComparePick({
+                      firstHash: selectedNode.hash,
+                      secondHash: null,
+                    });
+                    setSelectedHash(null);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-secondary/35 bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-secondary hover:border-secondary"
+                >
+                  <span>Compare score</span>
                   <HelpTip
+                    embedded
                     label="How Version Map comparison works"
                     title="Two-version compare"
                     content="Marks this version as 1ST, then click any second version node on the map to open a full bar-by-bar visual and musical diff between the two."
                   />
-                </div>
+                </button>
               )}
               {selectedNode.branch !== "main" &&
                 activeBranches.some((b) => b.headHash === selectedNode.hash) && (
