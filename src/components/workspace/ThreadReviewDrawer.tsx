@@ -545,7 +545,7 @@ export default function ThreadReviewDrawer({
               </div>
               <div className="mt-2 flex items-center justify-between gap-2">
                 <span className="text-[11px] text-[var(--ink-3)]">
-                  Click any bar on the score to pin a thread.
+                  Right-click any bar on the score to pin a thread.
                 </span>
                 <button
                   type="submit"

@@ -499,7 +499,7 @@ export default function ScoreView({
               embedded
               label="How bar-pinned comments work"
               title="Bar-pinned comments"
-              content="Click any bar or staff on the sheet music—or click a numbered pin badge—to open or start a thread pinned to that bar. Type @username to mention collaborators."
+              content="Right-click any bar or staff on the sheet music—or click a numbered pin badge—to open or start a thread pinned to that bar. Left-click seeks playback. Type @username to mention collaborators."
             />
           </button>
           {hasRole(role, "editor") && (
@@ -1074,7 +1074,7 @@ export default function ScoreView({
           ) : musicXmlFile ? (
             <div className="space-y-2">
               <div className="flex items-center justify-between text-xs text-[var(--ink-2)]">
-                <span>Click any bar or staff to seek playback and open bar-pinned comments.</span>
+                <span>Click any bar to seek playback · Right-click a bar or staff to comment.</span>
                 {selectedMeasure && (
                   <button
                     type="button"

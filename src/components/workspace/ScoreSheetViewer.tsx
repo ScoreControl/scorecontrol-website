@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { OpenSheetMusicDisplay } from "opensheetmusicdisplay";
 import type { ScoreChange } from "@/lib/ui/api";
 import {
@@ -218,7 +219,7 @@ function applyMeasureOverlays(
     hit.style.cursor = "pointer";
     const title = document.createElementNS(SVG_NS, "title");
     title.textContent = canComment
-      ? `${box.partName}, Bar ${box.measureNumber} (click to comment or seek)`
+      ? `${box.partName}, Bar ${box.measureNumber} (click to seek · right-click to comment)`
       : `${box.partName}, measure ${box.measureNumber} (click to seek)`;
     hit.appendChild(title);
     svg.appendChild(hit);
@@ -247,7 +248,7 @@ function applyMeasureOverlays(
     staffHit.style.cursor = "pointer";
     const title = document.createElementNS(SVG_NS, "title");
     title.textContent = canComment
-      ? `${sh.partName}, Bar ${sh.measureNumber} (click to open or start a thread)`
+      ? `${sh.partName}, Bar ${sh.measureNumber} (click to seek · right-click to comment)`
       : `${sh.partName}, measure ${sh.measureNumber} (click to seek)`;
     staffHit.appendChild(title);
     svg.appendChild(staffHit);
@@ -422,6 +423,35 @@ export default function ScoreSheetViewer({
   const [loopEnabled, setLoopEnabled] = useState(Boolean(defaultLoopRange));
   const [loopFrom, setLoopFrom] = useState<number>(defaultLoopRange?.from ?? 1);
   const [loopTo, setLoopTo] = useState<number>(defaultLoopRange?.to ?? 1);
+  const [commentMenu, setCommentMenu] = useState<{
+    x: number;
+    y: number;
+    part: string;
+    measure: number;
+  } | null>(null);
+  const commentMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!commentMenu) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (commentMenuRef.current?.contains(e.target as Node)) return;
+      setCommentMenu(null);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCommentMenu(null);
+    };
+    const dismiss = () => setCommentMenu(null);
+    window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("scroll", dismiss, true);
+    window.addEventListener("resize", dismiss);
+    return () => {
+      window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("scroll", dismiss, true);
+      window.removeEventListener("resize", dismiss);
+    };
+  }, [commentMenu]);
 
   useEffect(() => {
     const el = viewerWrapRef.current;
@@ -1544,6 +1574,7 @@ export default function ScoreSheetViewer({
           <div
             ref={displayRef}
             onClick={(e) => {
+              setCommentMenu(null);
               const target = e.target as Element | null;
               const pin = target?.closest?.("[data-sc-thread-pin='true']");
               if (pin) {
@@ -1568,11 +1599,90 @@ export default function ScoreSheetViewer({
               if (Number.isFinite(m)) {
                 playerRef.current?.seekToMeasure(m);
                 onSelectMeasure?.({ part, measure: m });
-                onOpenMeasureThread?.({ part, measure: m });
               }
+            }}
+            onContextMenu={(e) => {
+              if (!onOpenMeasureThread) return;
+              const target = e.target as Element | null;
+              const hitEl =
+                target?.closest?.("[data-sc-thread-pin='true']") ??
+                target?.closest?.("rect[data-sc-measure]");
+              if (!hitEl) {
+                setCommentMenu(null);
+                return;
+              }
+              const m = Number.parseInt(
+                hitEl.getAttribute("data-sc-measure") ?? "",
+                10,
+              );
+              const part = hitEl.getAttribute("data-sc-part") ?? "Score";
+              if (!Number.isFinite(m)) return;
+              e.preventDefault();
+              const menuWidth = 230;
+              const menuHeight = 44;
+              const x = Math.max(
+                8,
+                Math.min(e.clientX, window.innerWidth - menuWidth - 8),
+              );
+              const y = Math.max(
+                8,
+                Math.min(e.clientY, window.innerHeight - menuHeight - 8),
+              );
+              setCommentMenu({ x, y, part, measure: m });
             }}
             className={`[&_svg]:max-w-full ${rendering ? "opacity-0" : "opacity-100 transition-opacity"}`}
           />
+          {commentMenu &&
+            onOpenMeasureThread &&
+            typeof document !== "undefined" &&
+            createPortal(
+              <div
+                ref={commentMenuRef}
+                role="menu"
+                aria-label={`Actions for Bar ${commentMenu.measure}`}
+                style={{
+                  position: "fixed",
+                  left: commentMenu.x,
+                  top: commentMenu.y,
+                  zIndex: 60,
+                }}
+                className="rounded-lg border border-[var(--line)] bg-white p-1 shadow-lg"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    const target = commentMenu;
+                    setCommentMenu(null);
+                    onSelectMeasure?.({ part: target.part, measure: target.measure });
+                    onOpenMeasureThread({ part: target.part, measure: target.measure });
+                  }}
+                  className="flex w-full items-center gap-2 whitespace-nowrap rounded-md px-2.5 py-1.5 text-left text-xs font-medium text-[var(--ink)] hover:bg-[var(--surface-2)] focus:bg-[var(--surface-2)] focus:outline-none"
+                >
+                  <svg
+                    className="h-3.5 w-3.5 shrink-0 text-secondary"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
+                  </svg>
+                  <span>
+                    Comment on Bar {commentMenu.measure}
+                    {commentMenu.part && commentMenu.part !== "Score" ? (
+                      <span className="ml-1 font-normal text-[var(--ink-3)]">
+                        · {commentMenu.part}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              </div>,
+              document.body,
+            )}
           {/* Hidden offscreen OSMD target matching viewer width, used to render & prerender pages without flicker. */}
           <div
             ref={scratchRef}

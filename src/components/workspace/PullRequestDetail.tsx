@@ -550,7 +550,7 @@ export default function PullRequestDetail({
               embedded
               label="How proposal review comments work"
               title="Proposal review comments"
-              content="Click any bar or staff on the proposal's score diff or conflict preview to pin a comment thread, or click this button to browse all open and resolved notes."
+              content="Right-click any bar or staff on the proposal's score diff or conflict preview—or click a numbered pin badge—to pin a comment thread, or click this button to browse all open and resolved notes."
             />
           </button>
           {pr.status !== "merged" && hasRole(role, "editor") && (
